@@ -1,0 +1,23 @@
+#!/bin/bash
+# Claude Code in einer tmux-Sitzung, die im Container weiterläuft, wenn VS Code oder SSH getrennt wird.
+#
+#   Aufruf:  claude-sitzung [name]        Standardname: claude
+#
+#   - Gibt es die Sitzung schon, wird sie wieder angezeigt – Claude hat darin einfach weitergearbeitet.
+#   - Sonst wird sie im Projektverzeichnis angelegt und Claude Code darin gestartet.
+#   - Lösen, ohne Claude zu beenden: Strg+B, dann D.   Laufende Sitzungen anzeigen: tmux ls
+#   - Nach einem Neustart des Containers ist die Sitzung weg; das letzte Gespräch holt „claude --continue“ zurück.
+set -euo pipefail
+
+NAME="${1:-claude}"
+
+if ! tmux has-session -t "=$NAME" 2>/dev/null; then
+  ZIEL="$(ls -d "$HOME"/projects/*/ 2>/dev/null | head -n1 || true)"
+  tmux new-session -d -s "$NAME" -c "${ZIEL:-$HOME}"
+  tmux send-keys -t "$NAME:" "claude" Enter
+fi
+
+if [ -n "${TMUX:-}" ]; then
+  exec tmux switch-client -t "$NAME"
+fi
+exec tmux attach-session -t "$NAME"

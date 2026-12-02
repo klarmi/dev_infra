@@ -63,6 +63,26 @@ Bei langsamer Verbindung hilft in VS Code (`settings.json` auf deinem Rechner)
 `"remote.SSH.useLocalServer": true` – die Verbindung wird für weitere Fenster und Neuverbindungen wiederverwendet.
 Einmalig je Container im Terminal: `git config --global user.name …` und `git config --global user.email …`.
 
+## Claude weiterarbeiten lassen, auch ohne VS Code
+
+Im Terminal von VS Code (oder per `ssh talevium -t claude-sitzung`):
+
+```bash
+claude-sitzung          # holt die laufende Claude-Sitzung zurück oder startet sie im Projekt
+```
+
+Claude Code läuft dann in einer **tmux-Sitzung im Container**. Schließt du VS Code oder bricht die Verbindung ab,
+arbeitet Claude weiter. Beim nächsten Verbinden wieder `claude-sitzung` – du bist genau dort, wo Claude gerade ist.
+
+| Aktion | So geht's |
+|---|---|
+| Sitzung verlassen, Claude läuft weiter | `Strg+B`, dann `D` (oder einfach VS Code schließen) |
+| Mehrere Sitzungen | `claude-sitzung zweite` – eigener Name; Übersicht mit `tmux ls` |
+| Nach Neustart des Containers | Die Sitzung ist weg; `claude-sitzung` starten, darin `/resume` oder neu mit `claude --continue` |
+| Text markieren im VS-Code-Terminal | mit gedrückter Umschalttaste (tmux fängt die Maus zum Scrollen ab) |
+
+Braucht Claude eine Genehmigung (z. B. für einen Befehl), wartet es in der Sitzung, bis du wieder verbunden bist.
+
 ## Erweiterungen in VS Code (z. B. Claude Code)
 
 Bei Remote-SSH laufen Erweiterungen im Container und müssen dort installiert sein – die auf deinem Rechner
