@@ -1,0 +1,39 @@
+# dev_infra
+
+Entwicklungs-Container für Projekte auf dem VPS: ein Container je Projekt unter `~/projects`, VS Code verbindet sich
+per Remote-SSH hinein, darin Git und Claude Code. Bedienung und Aufbau: [README.md](README.md).
+Herkunft: aus dem Repository talevium herausgelöst (2026-12-02, mit Geschichte). Die Vorgaben, die zu diesem Aufbau
+geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`, Vorgaben 6 … 29).
+
+## Arbeitsweise
+
+- **Deutsch** für Dokumentation, Kommentare und Kommunikation; Commit-Nachrichten auf Deutsch.
+- **Vor dem Arbeiten `git pull`.** Gearbeitet wird auf mehreren Rechnern. **Arbeitsteilung (Nutzer, 2026-12-02):** Die
+  lokale Sitzung (Windows, `c:\10_work\dev_infra`) arbeitet an diesem Repository; am Projekt talevium wird im
+  Container auf dem VPS gearbeitet.
+- **Committen** nach jeder abgeschlossenen Änderung ohne Rückfrage; **pushen nur auf ausdrücklichen Wunsch**.
+- **Keine wesentliche Entscheidung allein** – Vorschläge mit Empfehlung, der Nutzer entscheidet. Vorgaben des Nutzers
+  im **Wortlaut** festhalten (unten unter „Festlegungen“), eigene Auslegungen kennzeichnen.
+- **Einfach halten:** Erst prüfen, was auf dem VPS schon vorhanden ist (Tailscale, Verzeichnisse, Schlüssel), und darauf
+  aufbauen. Wenige, klar benannte Skripte statt Compose-, env- und Wrapper-Konstrukten. Erst die minimale Variante.
+- **Bei jeder Änderung am Container** `VERSION` erhöhen und die README nachziehen. Shell-Skripte mit `bash -n`
+  prüfen; Zeilenenden LF (`.gitattributes`). Lokal gibt es kein Docker – der Build auf dem VPS ist der Test; das
+  ehrlich so sagen.
+- **Kommunikation:** knapp; Nachrichten des Nutzers haben oft Tippfehler – bei Mehrdeutigkeit nachfragen statt raten.
+  Fragen gesammelt in einer Nachricht.
+- **Gedächtnis gehört ins Repository:** Was dauerhaft gelten soll, kommt in diese Datei; das automatische Gedächtnis
+  von Claude Code ist je Rechner getrennt.
+
+## Festlegungen des Nutzers (Stand 0.6.0)
+
+| Thema | Festlegung |
+|---|---|
+| Verzeichnisse auf dem VPS | `~/projects` (alle Repositorys), `~/github-auth` (Git-Schlüssel), `~/vc-auth` (Schlüssel für VS Code), `~/docker/<projekt>` (Laufzeitdaten je Container), `~/.env` (Variablen, z. B. `CLAUDE_CODE_OAUTH_TOKEN`), `~/cli-auth` (weitere CLIs) |
+| Bedienung | Drei Skripte: `build.sh`, `start.sh <projekt> [port] [netz]`, `stop.sh <projekt>` |
+| Ein Container je Projekt | Container heißt wie das Projekt; nur `~/projects/<projekt>` ist sichtbar; mehrere parallel über verschiedene Ports |
+| Anmeldung VS Code | Schlüssel `~/vc-auth/id_rsa.pub` |
+| Git | Schlüssel `~/github-auth/id_ed25519`, nur lesend eingebunden |
+| Claude Code | Anmeldung über `CLAUDE_CODE_OAUTH_TOKEN` aus `~/.env`; Konfiguration **je Container** im Home (`~/docker/<projekt>/home`) |
+| Netz | Standard: SSH-Port nur auf der Tailscale-Adresse. `extern` öffnet ihn auch öffentlich – **nur zum Testen** (Tailscale-Strecke war langsam) |
+| Weiterarbeiten ohne VS Code | tmux; Befehl `claude-sitzung` |
+| Namen | Repository und Image heißen `dev_infra` |
