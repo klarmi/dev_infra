@@ -62,6 +62,19 @@ Bei langsamer Verbindung helfen zwei Einstellungen in VS Code (`settings.json` a
 `"remote.SSH.path": "C:\\Windows\\System32\\OpenSSH\\ssh.exe"` (spart die Suche nach ssh).
 Einmalig je Container im Terminal: `git config --global user.name …` und `git config --global user.email …`.
 
+## Erweiterungen in VS Code (z. B. Claude Code)
+
+Bei Remote-SSH laufen Erweiterungen im Container und müssen dort installiert sein – die auf deinem Rechner
+gelten dort nicht. Einmalig in den VS-Code-Einstellungen **auf deinem Rechner** (`settings.json`):
+
+```json
+"remote.SSH.defaultExtensions": ["anthropic.claude-code"]
+```
+
+Dann installiert VS Code diese Erweiterungen beim Verbinden automatisch in jeden Container. Einzeln geht es auch in
+der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen liegen im Home des Containers
+(`~/docker/<projekt>/home/.vscode-server`) und bleiben bei Neustart und Neubau erhalten.
+
 ## Was wo liegt
 
 | Auf dem VPS | Im Container |
