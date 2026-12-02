@@ -6,7 +6,7 @@ set -euo pipefail
 HOME_DEV=/home/dev
 GITHUB_KEY="/home/dev/github-auth/${GITHUB_SSH_KEY:-id_ed25519}"
 
-# --- Home (liegt auf dem VPS unter ~/docker/talevium-entwicklung/home) ------------------------------------
+# --- Home (liegt auf dem VPS unter ~/docker/talevium/home) ------------------------------------
 chown dev:dev "$HOME_DEV"
 for datei in .bashrc .profile .bash_logout; do
   if [ ! -f "$HOME_DEV/$datei" ] && [ -f "/etc/skel/$datei" ]; then
@@ -55,7 +55,7 @@ chmod 600 /etc/ssh/hostkeys/*_key
 # --- Ohne eingebundenen öffentlichen Schlüssel ist keine Anmeldung möglich – dann laut abbrechen --------------
 if [ ! -f /etc/ssh/authorized_keys/dev ] || [ ! -s /etc/ssh/authorized_keys/dev ]; then
   echo "FEHLER: Kein öffentlicher Schlüssel unter /etc/ssh/authorized_keys/dev eingebunden." >&2
-  echo "        Erwartet auf dem VPS: ~/docker/talevium-entwicklung/authorized_keys (README)." >&2
+  echo "        Erwartet auf dem VPS: ~/.ssh/authorized_keys (Login-Schlüssel)." >&2
   exit 1
 fi
 

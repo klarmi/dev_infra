@@ -1,8 +1,8 @@
 #!/bin/bash
-# Stoppt den Entwicklungs-Container. Alle Zustände in ~/docker/talevium-entwicklung bleiben erhalten.
+# Stoppt den Entwicklungs-Container. Alle Zustände in ~/docker/talevium bleiben erhalten.
 set -euo pipefail
 
-NAME=talevium-entwicklung
+NAME=talevium
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   docker stop "$NAME" >/dev/null
   docker rm "$NAME" >/dev/null

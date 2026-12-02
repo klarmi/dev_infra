@@ -5,7 +5,7 @@
 # Die Laufzeit der Programmiersprache kommt dazu, sobald sie entschieden ist (Pflichtenheft T-01).
 # Kein Zugriff auf die Container-Steuerung des Hosts.
 #
-# Das Home /home/dev wird vom VPS eingebunden (~/docker/talevium-entwicklung/home).
+# Das Home /home/dev wird vom VPS eingebunden (~/docker/talevium/home).
 # Deshalb wird Claude Code nicht hier, sondern beim ersten Start vom entrypoint.sh ins Home installiert.
 
 FROM debian:13-slim

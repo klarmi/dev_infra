@@ -1,64 +1,55 @@
-# Entwicklungs-Container
+# Entwicklungs-Container „talevium“
 
-Ein Container auf dem VPS mit SSH-Zugang für VS Code (Remote-SSH). Der SSH-Port wird **nur auf der Tailscale-Adresse
-des VPS** geöffnet, nicht im Internet. Im Container: Git, Claude Code, deine Projekte.
-Grundlage: [Entwicklungskonzept](../../docs/planung/03_entwicklungskonzept.md), Abschnitt 3.
+Ein Container auf dem VPS, in den sich VS Code per SSH verbindet. Darin: deine Projekte, Git und Claude Code.
+Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet.
 
 **Stand:** Version siehe [VERSION](VERSION). Noch ungetestet – der erste Build auf dem VPS ist der Test.
 
-## Die drei Skripte
+## Bedienung
 
 Auf dem VPS in `~/projects/talevium/infra/entwicklung`:
 
 | Skript | Was es tut |
 |---|---|
-| `./build.sh` | Baut das Image (einmalig und nach Änderungen am Dockerfile) |
-| `./start.sh` | Startet den Container (ersetzt einen laufenden) |
+| `./build.sh` | Baut den Container (einmalig und nach Änderungen am Dockerfile) |
+| `./start.sh` | Startet den Container |
 | `./stop.sh` | Stoppt den Container |
 
-Alle Zustände bleiben beim Stoppen und Neubauen erhalten.
+## Schlüssel – zwei verschiedene
 
-## Einmalig vorbereiten
+| Wofür | Welcher | Was zu tun ist |
+|---|---|---|
+| **Git** im Container (GitHub) | `~/github-auth/id_ed25519` | nichts – wird automatisch verwendet |
+| **Anmeldung** von VS Code am Container | dieselben Schlüssel wie dein Login am VPS (`~/.ssh/authorized_keys`) | nichts – wird automatisch verwendet |
 
-1. **Auf deinem Rechner** (PowerShell) einen Schlüssel für den Container erzeugen und anzeigen:
-   ```powershell
-   ssh-keygen -t ed25519 -f $HOME\.ssh\talevium_dev -C "talevium-dev"
-   Get-Content $HOME\.ssh\talevium_dev.pub
-   ```
-2. **Auf dem VPS** die ausgegebene Zeile ablegen:
-   ```bash
-   mkdir -p ~/docker/talevium-entwicklung
-   nano ~/docker/talevium-entwicklung/authorized_keys
-   ```
-3. **In VS Code** auf deinem Rechner in `%USERPROFILE%\.ssh\config` eintragen:
-   ```
-   Host talevium-dev
-     HostName <Tailscale-Name oder 100.x-Adresse des VPS>
-     Port 2222
-     User dev
-     IdentityFile ~/.ssh/talevium_dev
-   ```
+## VS Code verbinden
 
-Dann `./build.sh` und `./start.sh`. In VS Code: **Remote-SSH: Connect to Host… → talevium-dev**, Ordner
-`/home/dev/projects/talevium` öffnen. Im Terminal dort einmalig `git config --global user.name …`,
-`git config --global user.email …` und `claude` (Anmeldung).
+`start.sh` zeigt am Ende Adresse und Port. Eintrag in `%USERPROFILE%\.ssh\config` auf deinem Rechner:
+
+```
+Host talevium
+  HostName <Adresse aus start.sh>
+  Port 2222
+  User dev
+  IdentityFile <derselbe Schlüssel wie für den VPS>
+```
+
+Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
+Im Terminal dort einmalig: `git config --global user.name …`, `git config --global user.email …`, `claude`.
 
 ## Was wo liegt
 
 | Auf dem VPS | Im Container |
 |---|---|
 | `~/projects` | `/home/dev/projects` – alle Repositorys |
-| `~/github-auth` | `/home/dev/github-auth` – nur lesend; der Schlüssel wird beim Start für GitHub eingetragen (Dateiname: `id_ed25519`, sonst `GITHUB_SSH_KEY=… ./start.sh`) |
-| `~/docker/talevium-entwicklung/home` | `/home/dev` – Claude-Anmeldung, Git-Einstellungen, VS-Code-Server |
-| `~/docker/talevium-entwicklung/ssh-hostkeys` | SSH-Host-Schlüssel des Containers |
-| `~/docker/talevium-entwicklung/authorized_keys` | dein öffentlicher Schlüssel, nur lesend |
+| `~/github-auth` | `/home/dev/github-auth` – nur lesend |
+| `~/docker/talevium/home` | `/home/dev` – Claude-Anmeldung, Git-Einstellungen; bleibt erhalten |
+| `~/docker/talevium/ssh-hostkeys` | SSH-Schlüssel des Containers; bleibt erhalten |
 
 ## Hinweise
 
-- **Port** ändern: `SSH_PORT=2223 ./start.sh`.
-- Nach einem **Neustart des VPS** einmal `./start.sh` ausführen, falls der Container nicht von selbst läuft
-  (er braucht die Tailscale-Adresse).
-- **Docker ohne sudo:** Dein Benutzer muss in der Gruppe `docker` sein, sonst die Skripte mit `sudo` aufrufen.
-- **Sicherheit:** SSH nur mit Schlüssel, nur Benutzer `dev`; kein Zugriff auf Docker des VPS aus dem Container.
-  `dev` hat im Container `sudo` – das wirkt nur im Container.
-- Bei einer Änderung am Container wird [VERSION](VERSION) erhöht (Vorgabe 9 des Entwicklungskonzepts).
+- Anderer Port: `SSH_PORT=2223 ./start.sh` (dann auch in der SSH-Config).
+- Nach einem Neustart des VPS ggf. einmal `./start.sh`.
+- Im Container hat `dev` `sudo` – das wirkt nur im Container, nicht auf dem VPS. Docker des VPS ist aus dem
+  Container nicht erreichbar.
+- Bei einer Änderung am Container wird [VERSION](VERSION) erhöht.
