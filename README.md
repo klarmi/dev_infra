@@ -51,6 +51,15 @@ Host talevium
 sie nicht und bricht mit „unknown key %U“ ab. Stattdessen `~/.ssh/…` schreiben.
 
 Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
+Schneller, direkt im Projekt (auf deinem Rechner, gern als Desktop-Verknüpfung):
+
+```
+code --folder-uri "vscode-remote://ssh-remote+talevium/home/dev/projects/talevium"
+```
+
+Bei langsamer Verbindung helfen zwei Einstellungen in VS Code (`settings.json` auf deinem Rechner):
+`"remote.SSH.useLocalServer": true` (Verbindung wird wiederverwendet) und
+`"remote.SSH.path": "C:\\Windows\\System32\\OpenSSH\\ssh.exe"` (spart die Suche nach ssh).
 Einmalig je Container im Terminal: `git config --global user.name …` und `git config --global user.email …`.
 
 ## Was wo liegt

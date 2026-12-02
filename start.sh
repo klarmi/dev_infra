@@ -101,4 +101,7 @@ Eintrag für VS Code (C:\\Users\\<dein Name>\\.ssh\\config):
     User dev
     IdentityFile ~/.ssh/id_rsa
 Ordner in VS Code: /home/dev/projects/$PROJEKT
+
+Direkt im Projekt öffnen (auf deinem Rechner, z. B. als Verknüpfung):
+  code --folder-uri "vscode-remote://ssh-remote+$PROJEKT/home/dev/projects/$PROJEKT"
 EOF
