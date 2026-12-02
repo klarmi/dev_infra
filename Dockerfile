@@ -31,9 +31,10 @@ RUN apt-get update \
       openssh-server sudo git curl ca-certificates bash less nano procps tzdata \
       ripgrep jq unzip tmux \
       python3 python3-venv python3-pip python-is-python3 \
+      libatomic1 \
  && rm -rf /var/lib/apt/lists/*
 
-# Node.js mit npm. Global installierte npm-Pakete (npm install -g) landen im Home (~/.local) – ohne sudo,
+# Node.js mit npm (braucht libatomic1, oben). Global installierte npm-Pakete (npm install -g) landen im Home (~/.local) – ohne sudo,
 # und sie bleiben bei einem Neubau des Images erhalten (wie bei „uv tool install“)
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -47,6 +48,9 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 COPY --from=uv /uv /uvx /usr/local/bin/
 RUN mkdir -p /etc/uv \
  && echo 'link-mode = "copy"' > /etc/uv/uv.toml
+
+# Probe: Bricht der Build hier ab, fehlt einem Programm etwas (z. B. eine Bibliothek)
+RUN python --version && uv --version && node --version && npm --version
 
 # Benutzer „dev“ – gleiche UID/GID wie dein Benutzer auf dem VPS (setzt build.sh), damit die Dateien in
 # ~/projects und ~/github-auth ohne Umwege lesbar und schreibbar sind
