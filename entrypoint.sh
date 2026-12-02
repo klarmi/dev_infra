@@ -20,11 +20,13 @@ done
 # Konfiguration des SSH-Dienstes ein. Die Datei liegt nur im Container (root, 600). Werte werden nie ausgegeben.
 ENV_DATEI=/run/secrets/env
 ENV_CONF=/etc/ssh/sshd_config.d/00-env.conf
+CLAUDE_DIR="$HOME_DEV/claude-config"
 rm -f "$ENV_CONF"
+# Immer gesetzt: Claude Code legt Einstellungen, Verlauf und .claude.json in ~/claude-config des VPS ab
+paare=("\"CLAUDE_CONFIG_DIR=$CLAUDE_DIR\"")
 if [ -f "$ENV_DATEI" ]; then
   re_doppelt='^"(.*)"$'
   re_einfach="^'(.*)'$"
-  paare=()
   while IFS= read -r zeile || [ -n "$zeile" ]; do
     zeile="${zeile%$'\r'}"
     [[ "$zeile" =~ ^[[:space:]]*(#.*)?$ ]] && continue
@@ -42,14 +44,26 @@ if [ -f "$ENV_DATEI" ]; then
       echo "WARNUNG: $name aus ~/.env übersprungen (Wert enthält Anführungszeichen)." >&2
       continue
     fi
+    [ "$name" = "CLAUDE_CONFIG_DIR" ] && continue   # fest auf ~/claude-config
     paare+=("\"$name=$wert\"")
   done < "$ENV_DATEI"
-  if [ ${#paare[@]} -gt 0 ]; then
-    ( umask 077; echo "SetEnv ${paare[*]}" > "$ENV_CONF" )
-    echo "${#paare[@]} Variable(n) aus ~/.env für SSH-Sitzungen gesetzt."
-  fi
+  echo "$(( ${#paare[@]} - 1 )) Variable(n) aus ~/.env für SSH-Sitzungen gesetzt."
 else
   echo "HINWEIS: ~/.env des VPS ist nicht eingebunden – Claude Code muss sich dann selbst anmelden." >&2
+fi
+( umask 077; echo "SetEnv ${paare[*]}" > "$ENV_CONF" )
+
+# --- Claude-Konfiguration: ~/claude-config des VPS, gemeinsam für alle Container ----------------------------
+# Einmalig: Ist ~/claude-config noch leer, die bisherigen Einstellungen aus dem Home dieses Containers übernehmen.
+if [ -d "$CLAUDE_DIR" ] && [ -z "$(ls -A "$CLAUDE_DIR")" ] && [ -d "$HOME_DEV/.claude" ]; then
+  if su dev -s /bin/sh -c "cp -a '$HOME_DEV/.claude/.' '$CLAUDE_DIR/' && { [ ! -f '$HOME_DEV/.claude.json' ] || cp '$HOME_DEV/.claude.json' '$CLAUDE_DIR/.claude.json'; }"; then
+    echo "Bisherige Claude-Einstellungen nach ~/claude-config übernommen."
+  else
+    echo "WARNUNG: Übernahme der Claude-Einstellungen nach ~/claude-config fehlgeschlagen." >&2
+  fi
+fi
+if [ -d "$CLAUDE_DIR" ] && [ "$(stat -c %u "$CLAUDE_DIR")" != "$(id -u dev)" ]; then
+  echo "WARNUNG: ~/claude-config gehört nicht dev (UID $(id -u dev)) – Claude kann dort nichts speichern." >&2
 fi
 
 # --- GitHub-Zugang: Schlüssel aus ~/github-auth des VPS, nur lesend unter /run/secrets/github ---------------

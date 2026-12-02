@@ -3,7 +3,7 @@
 Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git und Claude Code.
 Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere Container können parallel laufen.
 
-**Stand:** Version siehe [VERSION](VERSION). Version 0.2 läuft seit 2026-12-02; ab 0.3 Parameter, ab 0.4 Variablen aus `~/.env`.
+**Stand:** Version siehe [VERSION](VERSION). Version 0.2 läuft seit 2026-12-02; ab 0.3 Parameter, ab 0.4 Variablen aus `~/.env` und Claude-Einstellungen in `~/claude-config`.
 
 ## Bedienung
 
@@ -33,6 +33,7 @@ Alles liegt auf dem VPS und gilt für alle Container – nichts davon muss im Co
 | Anmeldung von VS Code | `~/vc-auth/id_rsa.pub` | nur lesend |
 | Git (GitHub) | `~/github-auth/id_ed25519` | `/run/secrets/github`, nur lesend |
 | Claude Code | `~/.env` mit `CLAUDE_CODE_OAUTH_TOKEN` | alle Variablen aus `~/.env` gelten in jeder Sitzung (Terminal, VS Code) – keine Anmeldung im Container nötig |
+| Einstellungen von Claude Code | `~/claude-config` | Einstellungen, Verlauf, `.claude.json` – gemeinsam für alle Container, bleiben erhalten |
 | Anmeldungen weiterer CLIs | `~/cli-auth` | `/home/dev/cli-auth`, schreibend – bleiben für den nächsten Container erhalten |
 
 ## VS Code verbinden
@@ -58,9 +59,9 @@ Einmalig je Container im Terminal: `git config --global user.name …` und `git 
 | Auf dem VPS | Im Container |
 |---|---|
 | `~/projects/<projekt>` | `/home/dev/projects/<projekt>` – **nur dieses Projekt** |
-| `~/docker/<projekt>/home` | `/home/dev` – Git-Einstellungen, VS-Code-Server, Claude-Programm und -Einstellungen |
+| `~/docker/<projekt>/home` | `/home/dev` – Git-Einstellungen, VS-Code-Server, Claude-Programm |
 | `~/docker/<projekt>/ssh-hostkeys` | SSH-Schlüssel des Containers |
-| `~/.env`, `~/cli-auth`, `~/github-auth`, `~/vc-auth` | siehe oben |
+| `~/.env`, `~/claude-config`, `~/cli-auth`, `~/github-auth`, `~/vc-auth` | siehe oben |
 
 ## Hinweise
 
