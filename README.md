@@ -87,6 +87,10 @@ der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen li
 
 - **Bin ich im Container?** Im Terminal `hostname` eingeben: Im Container erscheint der Projektname, auf dem VPS
   `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
+- **Direkte Verbindung testen** (ohne Tailscale): `./start.sh talevium 2222 extern` öffnet den Port auch auf der
+  öffentlichen Adresse des VPS; `start.sh` gibt dafür einen eigenen Eintrag `talevium-direkt` aus. Das weicht von
+  „nur über VPN“ (AE-13) ab und ist nur zum Testen gedacht – zurück mit `./start.sh talevium`. Kommt die Verbindung
+  nicht zustande: Firewall im Hostinger-Panel, TCP-Port freigeben.
 - Nach einem Neustart des VPS ggf. die Container erneut mit `./start.sh` starten.
 - Nach einer Änderung an `~/.env` den Container neu starten (`./start.sh <projekt>`) und in VS Code neu verbinden.
 - `~/.env` enthält Zugangsdaten: nur für dich lesbar halten (`chmod 600 ~/.env`).

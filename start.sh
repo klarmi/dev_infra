@@ -1,11 +1,11 @@
 #!/bin/bash
 # Startet einen Entwicklungs-Container für ein Projekt unter ~/projects.
 #
-#   Aufruf:  ./start.sh <projekt> [port]
+#   Aufruf:  ./start.sh <projekt> [port] [netz]
 #     projekt  Verzeichnisname unter ~/projects, z. B. talevium – wird auch der Name des Containers
-#     port     SSH-Port auf der Tailscale-Adresse des VPS (Standard: 2222)
-#
-#   Beispiel für zwei Container parallel:  ./start.sh talevium   und   ./start.sh anderes-projekt 2223
+#     port     SSH-Port auf dem VPS (Standard: 2222)
+#     netz     tailscale (Standard): Port nur auf der Tailscale-Adresse | extern: auch öffentlich (nur zum Testen)
+#   Beispiele:  ./start.sh talevium      ./start.sh anderes-projekt 2223      ./start.sh talevium 2222 extern
 #
 # Im Container ist nur ~/projects/<projekt> sichtbar. Gemeinsam für alle Container (auf dem VPS):
 #   ~/vc-auth/id_rsa.pub   Anmeldung von VS Code
@@ -23,6 +23,7 @@ fi
 
 PROJEKT="$1"
 SSH_PORT="${2:-2222}"
+NETZ="${3:-tailscale}"
 IMAGE=entwicklung:latest
 VERZEICHNIS="$HOME/projects/$PROJEKT"
 DATEN="$HOME/docker/$PROJEKT"
@@ -42,11 +43,28 @@ if ! [[ "$SSH_PORT" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-BIND_IP="${BIND_IP:-$(tailscale ip -4 2>/dev/null | head -n1 || true)}"
-if [ -z "$BIND_IP" ]; then
-  echo "FEHLER: Tailscale-Adresse des VPS nicht gefunden (Befehl: tailscale ip -4)." >&2
-  exit 1
-fi
+TS_IP="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
+case "$NETZ" in
+  tailscale)
+    BIND_IP="${BIND_IP:-$TS_IP}"
+    if [ -z "$BIND_IP" ]; then
+      echo "FEHLER: Tailscale-Adresse des VPS nicht gefunden (Befehl: tailscale ip -4)." >&2
+      exit 1
+    fi
+    VERBINDE_IP="$BIND_IP"
+    ;;
+  extern)
+    # Port auf allen Adressen des VPS – auch öffentlich. Abweichung von AE-13 („nur über VPN“), nur zum Testen.
+    BIND_IP=0.0.0.0
+    VERBINDE_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    echo "ACHTUNG: SSH-Port $SSH_PORT ist jetzt auch öffentlich erreichbar (nur Schlüssel, nur Benutzer dev)." >&2
+    echo "         Zurück auf nur Tailscale: ./start.sh $PROJEKT $SSH_PORT" >&2
+    ;;
+  *)
+    echo "FEHLER: netz muss „tailscale“ oder „extern“ sein, nicht „$NETZ“." >&2
+    exit 1
+    ;;
+esac
 if [ ! -s "$LOGIN_SCHLUESSEL" ]; then
   echo "FEHLER: $LOGIN_SCHLUESSEL fehlt oder ist leer (öffentlicher Schlüssel, mit dem sich VS Code anmeldet)." >&2
   exit 1
@@ -90,18 +108,26 @@ docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   -v "$HOME/cli-auth:/home/dev/cli-auth" \
   "$IMAGE" >/dev/null
 
+HOST_ALIAS="$PROJEKT"
+[ "$NETZ" = "extern" ] && HOST_ALIAS="$PROJEKT-direkt"
+
 cat <<EOF
 Gestartet: Container „$PROJEKT“, SSH auf $BIND_IP Port $SSH_PORT.
 Beim ersten Start wird Claude Code installiert – Fortschritt: docker logs -f $PROJEKT
 
 Eintrag für VS Code (C:\\Users\\<dein Name>\\.ssh\\config):
-  Host $PROJEKT
-    HostName $BIND_IP
+  Host $HOST_ALIAS
+    HostName ${VERBINDE_IP:-<öffentliche Adresse des VPS>}
     Port $SSH_PORT
     User dev
     IdentityFile ~/.ssh/id_rsa
 Ordner in VS Code: /home/dev/projects/$PROJEKT
 
 Direkt im Projekt öffnen (auf deinem Rechner, z. B. als Verknüpfung):
-  code --folder-uri "vscode-remote://ssh-remote+$PROJEKT/home/dev/projects/$PROJEKT"
+  code --folder-uri "vscode-remote://ssh-remote+$HOST_ALIAS/home/dev/projects/$PROJEKT"
 EOF
+if [ "$NETZ" = "extern" ] && [ -n "$TS_IP" ]; then
+  echo
+  echo "Über Tailscale bleibt der Container ebenfalls erreichbar: $TS_IP Port $SSH_PORT (Eintrag „$PROJEKT“)."
+  echo "Falls die direkte Verbindung nicht klappt: Firewall im Hostinger-Panel – TCP-Port $SSH_PORT freigeben."
+fi
