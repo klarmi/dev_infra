@@ -1,11 +1,12 @@
 # dev_infra – Entwicklungs-Container
 
-Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git und Claude Code.
+Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git, Claude Code,
+Python (mit uv) und Node.js.
 Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere Container können parallel laufen.
 
 **Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
 `infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
-Ab 0.5 heißt das Image `dev_infra`.
+Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js.
 
 ## Bedienung
 
@@ -83,6 +84,23 @@ arbeitet Claude weiter. Beim nächsten Verbinden wieder `claude-sitzung` – du 
 
 Braucht Claude eine Genehmigung (z. B. für einen Befehl), wartet es in der Sitzung, bis du wieder verbunden bist.
 
+## Python und Node.js
+
+Beides ist im Image und damit in jedem Container vorhanden:
+
+| Was | Version | Benutzung |
+|---|---|---|
+| Python | 3.13 (aus Debian 13), mit `venv` und `pip`; `python` ruft `python3` auf | Pakete nur in einer virtuellen Umgebung im Projekt (`.venv`). Debian sperrt `pip install` außerhalb davon |
+| uv | 0.13.x | `uv init`, `uv add <paket>`, `uv run …`. Andere Python-Versionen holt uv je Projekt, z. B. `uv python install 3.14` |
+| Node.js | 26 (LTS), mit `npm` und `npx` | `npm install`. Globale Pakete (`npm install -g …`) kommen ohne `sudo` in `~/.local` |
+
+- Werkzeuge aus `uv tool install …` und `npm install -g …` landen in `~/.local/bin` im Home des Containers. Sie
+  bleiben bei Neustart und Neubau erhalten und gelten nur für diesen Container.
+- `.venv` und `node_modules` liegen im Projektverzeichnis und gehören in die `.gitignore` des Projekts.
+- **Version wechseln:** Im [Dockerfile](Dockerfile) `NODE_VERSION` bzw. `UV_VERSION` ändern und `./build.sh`
+  ausführen. Danach jeden Container mit `./start.sh <projekt>` neu starten, denn erst dann nutzt er das neue Image.
+  Das gilt nach jedem `./build.sh`.
+
 ## Erweiterungen in VS Code (z. B. Claude Code)
 
 Bei Remote-SSH laufen Erweiterungen im Container und müssen dort installiert sein – die auf deinem Rechner
@@ -92,7 +110,8 @@ gelten dort nicht. Einmalig in den VS-Code-Einstellungen **auf deinem Rechner** 
 "remote.SSH.defaultExtensions": ["anthropic.claude-code"]
 ```
 
-Dann installiert VS Code diese Erweiterungen beim Verbinden automatisch in jeden Container. Einzeln geht es auch in
+Für Python passt zusätzlich `"ms-python.python"`. Dann installiert VS Code diese Erweiterungen beim Verbinden
+automatisch in jeden Container. Einzeln geht es auch in
 der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen liegen im Home des Containers
 (`~/docker/<projekt>/home/.vscode-server`) und bleiben bei Neustart und Neubau erhalten.
 
@@ -101,7 +120,7 @@ der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen li
 | Auf dem VPS | Im Container |
 |---|---|
 | `~/projects/<projekt>` | `/home/dev/projects/<projekt>` – **nur dieses Projekt** |
-| `~/docker/<projekt>/home` | `/home/dev` – Claude-Konfiguration (Einstellungen, Verlauf), Git-Einstellungen, VS-Code-Server, Claude-Programm – **je Container getrennt**, bleibt erhalten |
+| `~/docker/<projekt>/home` | `/home/dev` – Claude-Konfiguration (Einstellungen, Verlauf), Git-Einstellungen, VS-Code-Server, Claude-Programm, Python-Versionen und Cache von uv, globale npm-Pakete – **je Container getrennt**, bleibt erhalten |
 | `~/docker/<projekt>/ssh-hostkeys` | SSH-Schlüssel des Containers |
 | `~/.env`, `~/cli-auth`, `~/github-auth`, `~/vc-auth` | siehe oben – gemeinsam für alle Container |
 

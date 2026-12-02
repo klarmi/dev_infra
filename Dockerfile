@@ -2,12 +2,20 @@
 # Repository dev_infra – siehe README.md. Hintergrund: Entwicklungskonzept im Repository talevium.
 #
 # Enthält: SSH-Dienst (nur Schlüssel) für VS Code Remote-SSH, Git, Claude Code (für die Entwicklung),
-# tmux mit dem Befehl claude-sitzung (Claude arbeitet weiter, wenn VS Code nicht verbunden ist).
-# Die Laufzeit der Programmiersprache kommt dazu, sobald sie entschieden ist (Pflichtenheft T-01).
+# tmux mit dem Befehl claude-sitzung (Claude arbeitet weiter, wenn VS Code nicht verbunden ist),
+# Python (Debian 13: 3.13, mit venv und pip) und uv, Node.js (LTS) mit npm.
 # Kein Zugriff auf die Container-Steuerung des Hosts.
 #
 # Das Home /home/dev wird vom VPS eingebunden (~/docker/<projekt>/home).
 # Deshalb wird Claude Code nicht hier, sondern beim ersten Start vom entrypoint.sh ins Home installiert.
+
+# Versionen von Node.js (Hauptversion) und uv (0.x: Unterversion) – zum Wechseln hier ändern und neu bauen
+ARG NODE_VERSION=26
+ARG UV_VERSION=0.13
+
+# Node.js und uv kommen aus ihren offiziellen Images (keine zusätzliche Paketquelle im Container)
+FROM node:${NODE_VERSION}-slim AS node
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 FROM debian:13-slim
 
@@ -22,7 +30,23 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       openssh-server sudo git curl ca-certificates bash less nano procps tzdata \
       ripgrep jq unzip tmux \
+      python3 python3-venv python3-pip python-is-python3 \
  && rm -rf /var/lib/apt/lists/*
+
+# Node.js mit npm. Global installierte npm-Pakete (npm install -g) landen im Home (~/.local) – ohne sudo,
+# und sie bleiben bei einem Neubau des Images erhalten (wie bei „uv tool install“)
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && mkdir -p /usr/local/etc \
+ && echo 'prefix=${HOME}/.local' > /usr/local/etc/npmrc
+
+# uv: Python-Pakete, Lockfile, weitere Python-Versionen je Projekt (landen im Home).
+# Kopieren statt Hardlinks: Cache (Home) und Projekt sind getrennt eingebunden – Hardlinks gehen dort nicht.
+COPY --from=uv /uv /uvx /usr/local/bin/
+RUN mkdir -p /etc/uv \
+ && echo 'link-mode = "copy"' > /etc/uv/uv.toml
 
 # Benutzer „dev“ – gleiche UID/GID wie dein Benutzer auf dem VPS (setzt build.sh), damit die Dateien in
 # ~/projects und ~/github-auth ohne Umwege lesbar und schreibbar sind
