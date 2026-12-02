@@ -14,7 +14,7 @@ Auf dem VPS in `~/projects/dev_infra`:
 
 | Befehl | Was er tut |
 |---|---|
-| `./build.sh` | Baut das Image „dev_infra“ (einmalig und nach Änderungen am Dockerfile) – gilt für alle Container |
+| `./build.sh` | Baut das Image „dev_infra“ (einmalig, nach Änderungen am Dockerfile und für Aktualisierungen; holt dabei neuere Basis-Images) – gilt für alle Container |
 | `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222 |
 | `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 

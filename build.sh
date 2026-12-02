@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-docker build -t dev_infra:latest \
+# --pull: neuere Basis-Images (Debian, Node.js, uv) holen – so kommen auch Sicherheitskorrekturen an
+docker build --pull -t dev_infra:latest \
   --build-arg USER_UID="$(id -u)" \
   --build-arg USER_GID="$(id -g)" \
   .
