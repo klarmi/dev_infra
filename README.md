@@ -3,7 +3,7 @@
 Ein Container auf dem VPS, in den sich VS Code per SSH verbindet. Darin: deine Projekte, Git und Claude Code.
 Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet.
 
-**Stand:** Version siehe [VERSION](VERSION). Noch ungetestet – der erste Build auf dem VPS ist der Test.
+**Stand:** Version siehe [VERSION](VERSION). Läuft seit 2026-12-02 (Anmeldung über Tailscale, Claude Code, GitHub-Zugang geprüft).
 
 ## Bedienung
 
@@ -24,15 +24,18 @@ Auf dem VPS in `~/projects/talevium/infra/entwicklung`:
 
 ## VS Code verbinden
 
-`start.sh` zeigt am Ende Adresse und Port. Eintrag in `%USERPROFILE%\.ssh\config` auf deinem Rechner:
+`start.sh` zeigt am Ende Adresse und Port. Eintrag in `C:\Users\<dein Name>\.ssh\config` auf deinem Rechner:
 
 ```
 Host talevium
   HostName <Adresse aus start.sh>
   Port 2222
   User dev
-  IdentityFile <privater Teil des VS-Code-Schlüssels, z. B. ~/.ssh/id_rsa>
+  IdentityFile ~/.ssh/id_rsa
 ```
+
+**Wichtig:** In dieser Datei keine Windows-Variablen wie `%USERNAME%` oder `%USERPROFILE%` verwenden – SSH versteht
+sie nicht und bricht mit „unknown key %U“ ab. Stattdessen `~/.ssh/…` schreiben.
 
 Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
 Im Terminal dort einmalig: `git config --global user.name …`, `git config --global user.email …`, `claude`.
