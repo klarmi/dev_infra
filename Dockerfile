@@ -5,7 +5,7 @@
 # Die Laufzeit der Programmiersprache kommt dazu, sobald sie entschieden ist (Pflichtenheft T-01).
 # Kein Zugriff auf die Container-Steuerung des Hosts.
 #
-# Das Home /home/dev wird vom Host eingebunden (/home/dev/docker/talevium-entwicklung/home).
+# Das Home /home/dev wird vom VPS eingebunden (~/docker/talevium-entwicklung/home).
 # Deshalb wird Claude Code nicht hier, sondern beim ersten Start vom entrypoint.sh ins Home installiert.
 
 FROM debian:13-slim
@@ -23,8 +23,8 @@ RUN apt-get update \
       ripgrep jq unzip \
  && rm -rf /var/lib/apt/lists/*
 
-# Benutzer „dev“ – gleiche UID/GID wie der Benutzer dev auf dem Host, damit die Dateien in
-# /home/dev/project und /home/dev/github-auth ohne Umwege lesbar und schreibbar sind
+# Benutzer „dev“ – gleiche UID/GID wie dein Benutzer auf dem VPS (setzt build.sh), damit die Dateien in
+# ~/projects und ~/github-auth ohne Umwege lesbar und schreibbar sind
 RUN groupadd --gid "${USER_GID}" dev \
  && useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home --shell /bin/bash dev \
  && usermod -p '*' dev \

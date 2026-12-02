@@ -6,7 +6,7 @@ set -euo pipefail
 HOME_DEV=/home/dev
 GITHUB_KEY="/home/dev/github-auth/${GITHUB_SSH_KEY:-id_ed25519}"
 
-# --- Home (liegt auf dem Host unter /home/dev/docker/talevium-entwicklung/home) ---------------------------
+# --- Home (liegt auf dem VPS unter ~/docker/talevium-entwicklung/home) ------------------------------------
 chown dev:dev "$HOME_DEV"
 for datei in .bashrc .profile .bash_logout; do
   if [ ! -f "$HOME_DEV/$datei" ] && [ -f "/etc/skel/$datei" ]; then
@@ -15,7 +15,7 @@ for datei in .bashrc .profile .bash_logout; do
   fi
 done
 
-# --- GitHub-Zugang über den vorhandenen Schlüssel in /home/dev/github-auth (nur lesend eingebunden) -------
+# --- GitHub-Zugang über den vorhandenen Schlüssel aus ~/github-auth (nur lesend eingebunden) --------------
 install -d -m 700 -o dev -g dev "$HOME_DEV/.ssh"
 if ! grep -q "talevium: github" "$HOME_DEV/.ssh/config" 2>/dev/null; then
   cat >> "$HOME_DEV/.ssh/config" <<EOF
@@ -30,7 +30,7 @@ fi
 chown dev:dev "$HOME_DEV/.ssh/config"
 chmod 600 "$HOME_DEV/.ssh/config"
 if [ ! -f "$GITHUB_KEY" ]; then
-  echo "WARNUNG: GitHub-Schlüssel $GITHUB_KEY nicht gefunden – GITHUB_SSH_KEY in der env-Datei prüfen." >&2
+  echo "WARNUNG: GitHub-Schlüssel $GITHUB_KEY nicht gefunden – Dateiname mit GITHUB_SSH_KEY=… ./start.sh angeben." >&2
 elif ! su dev -s /bin/sh -c "test -r '$GITHUB_KEY'"; then
   echo "WARNUNG: $GITHUB_KEY ist für dev (UID $(id -u dev)) nicht lesbar – Besitzer/Rechte auf dem Host prüfen." >&2
 fi
@@ -55,13 +55,13 @@ chmod 600 /etc/ssh/hostkeys/*_key
 # --- Ohne eingebundenen öffentlichen Schlüssel ist keine Anmeldung möglich – dann laut abbrechen --------------
 if [ ! -f /etc/ssh/authorized_keys/dev ] || [ ! -s /etc/ssh/authorized_keys/dev ]; then
   echo "FEHLER: Kein öffentlicher Schlüssel unter /etc/ssh/authorized_keys/dev eingebunden." >&2
-  echo "        Erwartet auf dem Host: /home/dev/docker/talevium-entwicklung/secrets/authorized_keys (README, Schritt 2)." >&2
+  echo "        Erwartet auf dem VPS: ~/docker/talevium-entwicklung/authorized_keys (README)." >&2
   exit 1
 fi
 
 # --- Hinweis, falls das Projektverzeichnis nicht dem Benutzer dev gehört ------------------------------------
-if [ -d "$HOME_DEV/project" ] && [ "$(stat -c %u "$HOME_DEV/project")" != "$(id -u dev)" ]; then
-  echo "WARNUNG: $HOME_DEV/project gehört nicht dev (UID $(id -u dev)) – DEV_UID in der env-Datei prüfen." >&2
+if [ -d "$HOME_DEV/projects" ] && [ "$(stat -c %u "$HOME_DEV/projects")" != "$(id -u dev)" ]; then
+  echo "WARNUNG: $HOME_DEV/projects gehört nicht dev (UID $(id -u dev)) – Image mit ./build.sh als Besitzer von ~/projects bauen." >&2
 fi
 
 /usr/sbin/sshd -t
