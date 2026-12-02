@@ -133,6 +133,11 @@ der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen li
   „nur über VPN“ (AE-13 im Pflichtenheft von talevium) ab und ist nur zum Testen gedacht – zurück mit `./start.sh talevium`. Kommt die Verbindung
   nicht zustande: Firewall im Hostinger-Panel, TCP-Port freigeben.
 - Nach einem Neustart des VPS ggf. die Container erneut mit `./start.sh` starten.
+- **VS Code hängt beim Verbinden.** Das zeigt sich so: Die Ausgabe „Remote - SSH“ endet bei „Installing
+  extensions...“, der Ordner öffnet sich nicht. Beobachtet nach einem Neustart des Containers, mit
+  `NoAttachedServerError` im Log `~/.vscode-server/.cli.*.log`. Abhilfe: Befehlspalette →
+  **„Remote-SSH: Kill VS Code Server on Host…“** → Projekt wählen, danach neu verbinden. Projektdateien und
+  Erweiterungen bleiben erhalten.
 - Nach einer Änderung an `~/.env` den Container neu starten (`./start.sh <projekt>`) und in VS Code neu verbinden.
 - `~/.env` enthält Zugangsdaten: nur für dich lesbar halten (`chmod 600 ~/.env`).
 - Im Container hat `dev` `sudo` – das wirkt nur im Container. Docker des VPS ist aus dem Container nicht erreichbar.
