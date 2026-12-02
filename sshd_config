@@ -1,0 +1,17 @@
+# SSH-Dienst im Entwicklungs-Container (wird vor der Debian-Grundeinstellung gelesen; erster Wert gilt)
+Port 22
+HostKey /etc/ssh/hostkeys/ssh_host_ed25519_key
+HostKey /etc/ssh/hostkeys/ssh_host_rsa_key
+
+# Nur der Benutzer „dev“, nur mit Schlüssel
+AllowUsers dev
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+
+# VS Code Remote-SSH braucht Weiterleitungen
+AllowTcpForwarding yes
+AllowAgentForwarding yes
+X11Forwarding no

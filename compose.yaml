@@ -1,0 +1,64 @@
+# Entwicklungsumgebung Talevium: Entwicklungs-Container hinter Tailscale
+# Anleitung: README.md in diesem Verzeichnis.
+#
+# Start auf dem VPS (Zugangsdaten liegen außerhalb des Workspace, Entwicklungskonzept AE-11):
+#   docker compose --env-file /srv/talevium/secrets/entwicklung.env up -d --build
+#
+# Sicherheit:
+#   - Kein Port wird auf dem VPS veröffentlicht. Erreichbar ist der Container nur über das Tailnet.
+#   - Der Entwicklungs-Container hat keinen Zugriff auf die Container-Steuerung des Hosts.
+#   - ACHTUNG: „docker compose down -v“ löscht die Volumes (Home mit Claude-Anmeldung, SSH-Host-Schlüssel,
+#     Tailscale-Anmeldung). Zum Anhalten nur „down“ ohne -v verwenden.
+
+name: talevium-entwicklung
+
+services:
+  # Tailscale als Netzwerk-Partner: stellt den Zugang aus dem Tailnet bereit.
+  # Kernel-Modus (TS_USERSPACE=false), damit der SSH-Dienst im Nachbar-Container
+  # eingehende Verbindungen aus dem Tailnet direkt annimmt.
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: talevium-dev
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: talevium-dev
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped
+
+  # Entwicklungs-Container: teilt sich das Netzwerk mit „tailscale“ und ist im Tailnet
+  # unter dem Namen talevium-dev erreichbar (SSH, Port 22).
+  dev:
+    build:
+      context: .
+      args:
+        USER_UID: ${DEV_UID:-1000}
+        USER_GID: ${DEV_GID:-1000}
+    image: talevium-entwicklung:latest
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    volumes:
+      # Code und Dokumentation: dieser Klon des Repositorys (Standard: zwei Ebenen über diesem Verzeichnis)
+      - ${WORKSPACE_DIR:-../..}:/workspace
+      # Daten der Geschichte: eigenes Git-Repository (AE-16)
+      - ${GESCHICHTE_DIR:-/srv/talevium/geschichte}:/geschichte
+      # Öffentlicher SSH-Schlüssel deines Rechners – liegt auf dem Host, nur lesend eingebunden
+      - ${AUTHORIZED_KEYS_FILE:-/srv/talevium/secrets/dev_authorized_keys}:/etc/ssh/authorized_keys/dev:ro
+      # Dauerhafte Zustände (AE-12): Home (Claude Code, Git-Einstellungen, VS-Code-Server), SSH-Host-Schlüssel
+      - dev-home:/home/dev
+      - ssh-hostkeys:/etc/ssh/hostkeys
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  dev-home:
+  ssh-hostkeys:
