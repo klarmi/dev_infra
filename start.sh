@@ -3,12 +3,14 @@
 #   - SSH-Port nur auf der Tailscale-Adresse des VPS (Standard 2222), nicht im Internet.
 #   - Anmeldung von VS Code mit dem Schlüssel aus ~/vc-auth (öffentlicher Teil: id_rsa.pub).
 #   - Git im Container nutzt den Schlüssel aus ~/github-auth.
+#   - Im Container ist nur das Projekt ~/projects/talevium sichtbar, keine anderen Projekte des VPS.
 # Ein laufender Container wird ersetzt; alle Zustände liegen in ~/docker/talevium und bleiben erhalten.
 set -euo pipefail
 
 NAME=talevium
 SSH_PORT="${SSH_PORT:-2222}"
 DATEN="$HOME/docker/talevium"
+PROJEKT="${PROJEKT:-$HOME/projects/talevium}"
 LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"
 GITHUB_SSH_KEY="${GITHUB_SSH_KEY:-id_ed25519}"
 
@@ -38,8 +40,8 @@ docker run -d --name "$NAME" --restart unless-stopped \
   -v "$DATEN/home:/home/dev" \
   -v "$DATEN/ssh-hostkeys:/etc/ssh/hostkeys" \
   -v "$LOGIN_SCHLUESSEL:/etc/ssh/authorized_keys/dev:ro" \
-  -v "$HOME/projects:/home/dev/projects" \
-  -v "$HOME/github-auth:/home/dev/github-auth:ro" \
+  -v "$PROJEKT:/home/dev/projects/talevium" \
+  -v "$HOME/github-auth:/run/secrets/github:ro" \
   "$NAME:latest" >/dev/null
 
 echo "Gestartet. In VS Code verbinden mit: dev@$BIND_IP, Port $SSH_PORT"

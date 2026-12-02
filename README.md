@@ -44,14 +44,16 @@ Im Terminal dort einmalig: `git config --global user.name …`, `git config --gl
 
 | Auf dem VPS | Im Container |
 |---|---|
-| `~/projects` | `/home/dev/projects` – alle Repositorys |
-| `~/github-auth` | `/home/dev/github-auth` – nur lesend |
+| `~/projects/talevium` | `/home/dev/projects/talevium` – **nur dieses Projekt**, keine anderen des VPS |
+| `~/github-auth` | `/run/secrets/github` – nur lesend, nur für Git |
 | `~/vc-auth/id_rsa.pub` | Schlüssel für die Anmeldung von VS Code – nur lesend |
 | `~/docker/talevium/home` | `/home/dev` – Claude-Anmeldung, Git-Einstellungen; bleibt erhalten |
 | `~/docker/talevium/ssh-hostkeys` | SSH-Schlüssel des Containers; bleibt erhalten |
 
 ## Hinweise
 
+- **Bin ich im Container?** Im Terminal `hostname` eingeben: Im Container erscheint eine Kennung wie `2dd11a492749`,
+  auf dem VPS `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
 - Anderer Port: `SSH_PORT=2223 ./start.sh` (dann auch in der SSH-Config).
 - Nach einem Neustart des VPS ggf. einmal `./start.sh`.
 - Im Container hat `dev` `sudo` – das wirkt nur im Container, nicht auf dem VPS. Docker des VPS ist aus dem

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 HOME_DEV=/home/dev
-GITHUB_KEY="/home/dev/github-auth/${GITHUB_SSH_KEY:-id_ed25519}"
+GITHUB_KEY="/run/secrets/github/${GITHUB_SSH_KEY:-id_ed25519}"
 
 # --- Home (liegt auf dem VPS unter ~/docker/talevium/home) ------------------------------------
 chown dev:dev "$HOME_DEV"
@@ -15,20 +15,18 @@ for datei in .bashrc .profile .bash_logout; do
   fi
 done
 
-# --- GitHub-Zugang über den vorhandenen Schlüssel aus ~/github-auth (nur lesend eingebunden) --------------
+# --- GitHub-Zugang: Schlüssel aus ~/github-auth des VPS, nur lesend unter /run/secrets/github ---------------
+# Nur Git nutzt ihn (core.sshCommand); bei jedem Start neu gesetzt.
 install -d -m 700 -o dev -g dev "$HOME_DEV/.ssh"
-if ! grep -q "talevium: github" "$HOME_DEV/.ssh/config" 2>/dev/null; then
-  cat >> "$HOME_DEV/.ssh/config" <<EOF
-
-# talevium: github – vom entrypoint.sh angelegt
-Host github.com
-  IdentityFile $GITHUB_KEY
-  IdentitiesOnly yes
-  StrictHostKeyChecking accept-new
-EOF
+su - dev -c "git config --global core.sshCommand 'ssh -i $GITHUB_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'"
+# Aufräumen aus Version 0.1: früherer Eintrag in ~/.ssh/config und leerer Einhängepunkt im Home
+if grep -q "talevium: github" "$HOME_DEV/.ssh/config" 2>/dev/null; then
+  awk '/# talevium: github/{weg=1} weg&&/StrictHostKeyChecking/{weg=0;next} !weg' "$HOME_DEV/.ssh/config" > /tmp/ssh-config
+  cat /tmp/ssh-config > "$HOME_DEV/.ssh/config" && rm -f /tmp/ssh-config
 fi
-chown dev:dev "$HOME_DEV/.ssh/config"
-chmod 600 "$HOME_DEV/.ssh/config"
+if [ -d "$HOME_DEV/github-auth" ] && ! mountpoint -q "$HOME_DEV/github-auth"; then
+  rmdir "$HOME_DEV/github-auth" 2>/dev/null || true
+fi
 if [ ! -f "$GITHUB_KEY" ]; then
   echo "WARNUNG: GitHub-Schlüssel $GITHUB_KEY nicht gefunden – Dateiname mit GITHUB_SSH_KEY=… ./start.sh angeben." >&2
 elif ! su dev -s /bin/sh -c "test -r '$GITHUB_KEY'"; then
@@ -60,8 +58,8 @@ if [ ! -f /etc/ssh/authorized_keys/dev ] || [ ! -s /etc/ssh/authorized_keys/dev 
 fi
 
 # --- Hinweis, falls das Projektverzeichnis nicht dem Benutzer dev gehört ------------------------------------
-if [ -d "$HOME_DEV/projects" ] && [ "$(stat -c %u "$HOME_DEV/projects")" != "$(id -u dev)" ]; then
-  echo "WARNUNG: $HOME_DEV/projects gehört nicht dev (UID $(id -u dev)) – Image mit ./build.sh als Besitzer von ~/projects bauen." >&2
+if [ -d "$HOME_DEV/projects/talevium" ] && [ "$(stat -c %u "$HOME_DEV/projects/talevium")" != "$(id -u dev)" ]; then
+  echo "WARNUNG: $HOME_DEV/projects/talevium gehört nicht dev (UID $(id -u dev)) – Image mit ./build.sh als Besitzer des Projekts bauen." >&2
 fi
 
 /usr/sbin/sshd -t
