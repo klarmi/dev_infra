@@ -55,7 +55,7 @@ chmod 600 /etc/ssh/hostkeys/*_key
 # --- Ohne eingebundenen öffentlichen Schlüssel ist keine Anmeldung möglich – dann laut abbrechen --------------
 if [ ! -f /etc/ssh/authorized_keys/dev ] || [ ! -s /etc/ssh/authorized_keys/dev ]; then
   echo "FEHLER: Kein öffentlicher Schlüssel unter /etc/ssh/authorized_keys/dev eingebunden." >&2
-  echo "        Erwartet auf dem VPS: ~/.ssh/authorized_keys (Login-Schlüssel)." >&2
+  echo "        Erwartet auf dem VPS: ~/vc-auth/id_rsa.pub (Schlüssel für VS Code)." >&2
   exit 1
 fi
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Startet den Entwicklungs-Container „talevium“.
 #   - SSH-Port nur auf der Tailscale-Adresse des VPS (Standard 2222), nicht im Internet.
-#   - Anmeldung mit denselben Schlüsseln wie dein Login am VPS (~/.ssh/authorized_keys).
+#   - Anmeldung von VS Code mit dem Schlüssel aus ~/vc-auth (öffentlicher Teil: id_rsa.pub).
 #   - Git im Container nutzt den Schlüssel aus ~/github-auth.
 # Ein laufender Container wird ersetzt; alle Zustände liegen in ~/docker/talevium und bleiben erhalten.
 set -euo pipefail
@@ -9,7 +9,7 @@ set -euo pipefail
 NAME=talevium
 SSH_PORT="${SSH_PORT:-2222}"
 DATEN="$HOME/docker/talevium"
-LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/.ssh/authorized_keys}"
+LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"
 GITHUB_SSH_KEY="${GITHUB_SSH_KEY:-id_ed25519}"
 
 BIND_IP="${BIND_IP:-$(tailscale ip -4 2>/dev/null | head -n1 || true)}"
@@ -20,7 +20,7 @@ fi
 
 if [ ! -s "$LOGIN_SCHLUESSEL" ]; then
   echo "FEHLER: $LOGIN_SCHLUESSEL fehlt oder ist leer." >&2
-  echo "        Der Container lässt dieselben SSH-Schlüssel zu wie dein Login am VPS – dort ist noch keiner eingetragen." >&2
+  echo "        Dort wird der öffentliche Schlüssel erwartet, mit dem sich VS Code anmeldet." >&2
   exit 1
 fi
 

@@ -20,7 +20,7 @@ Auf dem VPS in `~/projects/talevium/infra/entwicklung`:
 | Wofür | Welcher | Was zu tun ist |
 |---|---|---|
 | **Git** im Container (GitHub) | `~/github-auth/id_ed25519` | nichts – wird automatisch verwendet |
-| **Anmeldung** von VS Code am Container | dieselben Schlüssel wie dein Login am VPS (`~/.ssh/authorized_keys`) | nichts – wird automatisch verwendet |
+| **Anmeldung** von VS Code am Container | `~/vc-auth/id_rsa.pub` (öffentlicher Teil deines VS-Code-Schlüssels) | nichts – wird automatisch verwendet |
 
 ## VS Code verbinden
 
@@ -31,7 +31,7 @@ Host talevium
   HostName <Adresse aus start.sh>
   Port 2222
   User dev
-  IdentityFile <derselbe Schlüssel wie für den VPS>
+  IdentityFile <privater Teil des VS-Code-Schlüssels, z. B. ~/.ssh/id_rsa>
 ```
 
 Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
@@ -43,6 +43,7 @@ Im Terminal dort einmalig: `git config --global user.name …`, `git config --gl
 |---|---|
 | `~/projects` | `/home/dev/projects` – alle Repositorys |
 | `~/github-auth` | `/home/dev/github-auth` – nur lesend |
+| `~/vc-auth/id_rsa.pub` | Schlüssel für die Anmeldung von VS Code – nur lesend |
 | `~/docker/talevium/home` | `/home/dev` – Claude-Anmeldung, Git-Einstellungen; bleibt erhalten |
 | `~/docker/talevium/ssh-hostkeys` | SSH-Schlüssel des Containers; bleibt erhalten |
 
