@@ -11,9 +11,17 @@ Abschnitt 3.
   VPS ── tailscale (Container, Name im Tailnet: talevium-dev)
            └─ dev (Entwicklungs-Container, teilt sich das Netzwerk mit „tailscale“)
                 SSH-Dienst · Git · Claude Code
-                /workspace   ← /srv/talevium/workspace   (dieser Klon: Code und Doku)
-                /geschichte  ← /srv/talevium/geschichte  (Daten der Geschichte, eigenes Repository)
-  Nur auf dem Host, nicht im Container: /srv/talevium/secrets/ (Tailscale-Key, dein öffentlicher SSH-Schlüssel)
+
+  Verzeichnisse auf dem VPS (Benutzer dev)          im Container
+  /home/dev/project        alle Repositorys     →   /home/dev/project      (gleicher Pfad)
+  /home/dev/github-auth    SSH-Key für GitHub   →   /home/dev/github-auth  (nur lesend)
+  /home/dev/docker/talevium-entwicklung/
+      home/                Home des Containers  →   /home/dev  (Claude-Anmeldung, Git-Einstellungen, VS-Code-Server)
+      ssh-hostkeys/        SSH-Host-Schlüssel   →   /etc/ssh/hostkeys
+      tailscale/           Tailscale-Anmeldung  →   (nur im tailscale-Container)
+      secrets/
+          entwicklung.env  Tailscale-Key u. a.      nicht sichtbar
+          authorized_keys  dein öffentl. Schlüssel → nur lesend
 ```
 
 **Stand:** Version siehe [VERSION](VERSION). Noch ungetestet – der erste Build auf dem VPS ist der Test.
@@ -21,6 +29,7 @@ Abschnitt 3.
 ## Voraussetzungen
 
 - VPS mit Docker und dem Compose-Plugin (`docker compose version` zeigt eine Version), `/dev/net/tun` vorhanden.
+- Benutzer `dev` auf dem VPS darf Docker bedienen (Gruppe `docker`), sonst die Befehle mit `sudo`.
 - Mindestens 4 GB RAM (Anforderung von Claude Code).
 - Auf deinem Rechner: Tailscale angemeldet, VS Code mit der Erweiterung **Remote - SSH**.
 
@@ -33,47 +42,48 @@ ssh-keygen -t ed25519 -f $HOME\.ssh\talevium_dev -C "talevium-dev"
 Get-Content $HOME\.ssh\talevium_dev.pub
 ```
 
-Die ausgegebene Zeile (beginnt mit `ssh-ed25519`) brauchst du in Schritt 3.
+Die ausgegebene Zeile (beginnt mit `ssh-ed25519`) brauchst du in Schritt 2.
 
-## 2 Tailscale: Auth-Key erzeugen
+## 2 Auf dem VPS als Benutzer dev: Repository, Zugangsdaten (einmalig)
 
-Tailscale-Admin-Konsole → **Settings → Keys → Generate auth key**. Nicht wiederverwendbar, nicht „ephemeral“.
-Der Key wird nur für die erste Anmeldung gebraucht.
-
-## 3 Auf dem VPS: Verzeichnisse, Klon, Zugangsdaten (einmalig)
+Tailscale-Auth-Key vorher erzeugen: Admin-Konsole → **Settings → Keys → Generate auth key** (nicht wiederverwendbar,
+nicht „ephemeral“).
 
 ```bash
-sudo mkdir -p /srv/talevium/workspace /srv/talevium/geschichte /srv/talevium/secrets
-sudo chmod 700 /srv/talevium/secrets
+id dev                                    # UID/GID merken; wenn nicht 1000, in entwicklung.env eintragen
 
-# Repository klonen. Privates Repository: als Passwort ein GitHub-Token mit Lesezugriff
-# (Fine-grained token, nur dieses Repository, kurze Laufzeit). Später übernimmt ein Deploy-Key (Schritt 6).
-sudo git clone https://github.com/klarmi/talevium.git /srv/talevium/workspace
+# Repository mit dem vorhandenen GitHub-Schlüssel klonen (Dateiname ggf. anpassen)
+GIT_SSH_COMMAND="ssh -i /home/dev/github-auth/id_ed25519 -o IdentitiesOnly=yes" \
+  git clone git@github.com:klarmi/talevium.git /home/dev/project/talevium
 
-# Die Verzeichnisse gehören dem Benutzer „dev“ im Container (UID/GID 1000)
-sudo chown -R 1000:1000 /srv/talevium/workspace /srv/talevium/geschichte
-
-# Zugangsdaten – liegen nur auf dem Host
-sudo cp /srv/talevium/workspace/infra/entwicklung/.env.example /srv/talevium/secrets/entwicklung.env
-sudo nano /srv/talevium/secrets/entwicklung.env          # TS_AUTHKEY=… eintragen
-sudo nano /srv/talevium/secrets/dev_authorized_keys      # Zeile aus Schritt 1 einfügen
-sudo chmod 600 /srv/talevium/secrets/entwicklung.env
-sudo chmod 644 /srv/talevium/secrets/dev_authorized_keys
+# Laufzeitverzeichnisse und Zugangsdaten
+D=/home/dev/docker/talevium-entwicklung
+mkdir -p $D/home $D/ssh-hostkeys $D/tailscale $D/secrets
+chmod 700 $D/secrets
+cp /home/dev/project/talevium/infra/entwicklung/.env.example $D/secrets/entwicklung.env
+nano $D/secrets/entwicklung.env           # TS_AUTHKEY=… eintragen, GITHUB_SSH_KEY prüfen
+nano $D/secrets/authorized_keys           # Zeile aus Schritt 1 einfügen
+chmod 600 $D/secrets/entwicklung.env
+chmod 644 $D/secrets/authorized_keys
 ```
 
-## 4 Bauen und starten
+Der private GitHub-Schlüssel in `/home/dev/github-auth` muss dem Benutzer dev gehören und darf nur für ihn lesbar
+sein (`chmod 600`), sonst verweigert SSH ihn.
+
+## 3 Bauen und starten
 
 ```bash
-cd /srv/talevium/workspace/infra/entwicklung
-sudo docker compose --env-file /srv/talevium/secrets/entwicklung.env up -d --build
-sudo docker compose --env-file /srv/talevium/secrets/entwicklung.env logs -f      # beenden mit Strg+C
+cd /home/dev/project/talevium/infra/entwicklung
+chmod +x dc.sh
+./dc.sh up -d --build
+./dc.sh logs -f                           # beenden mit Strg+C
 ```
 
-Erwartet im Log: `Entwicklungs-Container bereit – SSH-Dienst startet.` In der Tailscale-Admin-Konsole erscheint
-die Maschine **talevium-dev**. Danach kann `TS_AUTHKEY` in `entwicklung.env` wieder geleert werden – die Anmeldung
-bleibt im Volume erhalten.
+`dc.sh` ruft `docker compose` mit der env-Datei aus `secrets/` auf. Erwartet im Log: zuerst die Installation von
+Claude Code, dann `Entwicklungs-Container bereit – SSH-Dienst startet.` In der Tailscale-Admin-Konsole erscheint die
+Maschine **talevium-dev**. Danach kann `TS_AUTHKEY` in `entwicklung.env` wieder geleert werden.
 
-## 5 VS Code verbinden
+## 4 VS Code verbinden
 
 In `%USERPROFILE%\.ssh\config` auf deinem Rechner:
 
@@ -85,52 +95,35 @@ Host talevium-dev
 ```
 
 `HostName` ist der Name im Tailnet (MagicDNS). Ohne MagicDNS die 100.x.y.z-Adresse aus der Admin-Konsole eintragen.
-Dann in VS Code: **Remote-SSH: Connect to Host… → talevium-dev**, Ordner **/workspace** öffnen.
+Dann in VS Code: **Remote-SSH: Connect to Host… → talevium-dev**, Ordner **/home/dev/project/talevium** öffnen.
 
-## 6 Im Container einrichten (einmalig, im VS-Code-Terminal)
+## 5 Im Container einrichten (einmalig, im VS-Code-Terminal)
 
 ```bash
-# Git-Identität
 git config --global user.name  "Dein Name"
 git config --global user.email "deine-adresse"
-
-# Deploy-Key: Zugang nur zu diesem einen Repository
-ssh-keygen -t ed25519 -f ~/.ssh/github_talevium -C "talevium-dev" -N ""
-cat ~/.ssh/github_talevium.pub
+git -C /home/dev/project/talevium fetch   # prüft den GitHub-Zugang (Schlüssel aus github-auth)
+claude                                    # Claude Code: Anmeldung im Browser
 ```
 
-Den ausgegebenen Schlüssel auf GitHub eintragen: Repository → **Settings → Deploy keys → Add deploy key**,
-„Allow write access“ anhaken. Dann:
-
-```bash
-cat >> ~/.ssh/config <<'EOF'
-Host github.com
-  IdentityFile ~/.ssh/github_talevium
-  IdentitiesOnly yes
-EOF
-git -C /workspace remote set-url origin git@github.com:klarmi/talevium.git
-git -C /workspace fetch          # beim ersten Mal den GitHub-Host-Schlüssel bestätigen
-
-claude                           # Claude Code: Anmeldung im Browser
-```
-
-Alles in `/home/dev` (Git-Einstellungen, Deploy-Key, Claude-Anmeldung) liegt in einem Volume und übersteht
-Neustarts und Neubau.
+Der GitHub-Zugang ist schon eingerichtet: Der Container trägt beim Start in `~/.ssh/config` den Schlüssel aus
+`/home/dev/github-auth` ein. Alles im Home bleibt über Neustarts und Neubau erhalten.
 
 ## Betrieb
 
-| Aufgabe | Befehl (in `/srv/talevium/workspace/infra/entwicklung`) |
+| Aufgabe | Befehl (in `/home/dev/project/talevium/infra/entwicklung`) |
 |---|---|
-| Neu bauen nach Änderung an Dockerfile & Co. | `sudo docker compose --env-file /srv/talevium/secrets/entwicklung.env up -d --build` |
-| Anhalten | `sudo docker compose --env-file /srv/talevium/secrets/entwicklung.env down` |
-| Logs | `sudo docker compose --env-file /srv/talevium/secrets/entwicklung.env logs -f` |
+| Neu bauen nach Änderung an Dockerfile & Co. | `./dc.sh up -d --build` |
+| Anhalten | `./dc.sh down` |
+| Logs | `./dc.sh logs -f` |
+| Zustand | `./dc.sh ps` |
 
-**Nie `down -v`:** Das löscht die Volumes – Home mit Claude-Anmeldung und Deploy-Key, SSH-Host-Schlüssel und die
-Tailscale-Anmeldung.
+Alle Zustände liegen als Verzeichnisse unter `/home/dev/docker/talevium-entwicklung/` und bleiben beim Anhalten und
+Neubau erhalten. Gesichert wird, indem man dieses Verzeichnis sichert.
 
 Bei einer Änderung am Container wird [VERSION](VERSION) erhöht (Vorgabe 9 des Entwicklungskonzepts). Der Wächter,
 der Container bei geänderter Versionsdatei automatisch neu startet, kommt mit den Containern der Instanz; den
-Entwicklungs-Container baust du bis dahin mit dem Befehl oben neu.
+Entwicklungs-Container baust du bis dahin mit `./dc.sh up -d --build` neu.
 
 ## Sicherheit
 
@@ -138,6 +131,6 @@ Entwicklungs-Container baust du bis dahin mit dem Befehl oben neu.
   Tailscale-ACLs auf Port 22 und deine Geräte beschränken.
 - SSH nur mit Schlüssel, nur Benutzer `dev`, kein root-Login.
 - Kein Zugriff auf die Container-Steuerung des Hosts (kein Docker-Socket im Container).
-- Zugangsdaten liegen in `/srv/talevium/secrets/` auf dem Host und sind im Container nicht sichtbar – außer dem
-  öffentlichen SSH-Schlüssel, der nur lesend eingebunden ist.
+- Der Tailscale-Key in `secrets/entwicklung.env` ist im Container nicht sichtbar. Der GitHub-Schlüssel ist sichtbar
+  (er wird für Git gebraucht), aber nur lesend.
 - `dev` hat im Container `sudo` ohne Passwort. Das wirkt nur im Container, nicht auf dem VPS.

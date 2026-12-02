@@ -1,14 +1,16 @@
 # Entwicklungsumgebung Talevium: Entwicklungs-Container hinter Tailscale
-# Anleitung: README.md in diesem Verzeichnis.
+# Anleitung: README.md in diesem Verzeichnis. Start bequem über ./dc.sh (siehe dort).
 #
-# Start auf dem VPS (Zugangsdaten liegen außerhalb des Workspace, Entwicklungskonzept AE-11):
-#   docker compose --env-file /srv/talevium/secrets/entwicklung.env up -d --build
+# Verzeichnisse auf dem VPS (Benutzer dev):
+#   /home/dev/project      alle Repositorys        → im Container unter demselben Pfad
+#   /home/dev/github-auth  SSH-Schlüssel für GitHub → im Container nur lesend, gleicher Pfad
+#   /home/dev/docker       Laufzeitdaten der Container (hier: talevium-entwicklung/…), nicht im Container sichtbar
+#                          außer dem eigenen Home und den SSH-Host-Schlüsseln
 #
 # Sicherheit:
 #   - Kein Port wird auf dem VPS veröffentlicht. Erreichbar ist der Container nur über das Tailnet.
 #   - Der Entwicklungs-Container hat keinen Zugriff auf die Container-Steuerung des Hosts.
-#   - ACHTUNG: „docker compose down -v“ löscht die Volumes (Home mit Claude-Anmeldung, SSH-Host-Schlüssel,
-#     Tailscale-Anmeldung). Zum Anhalten nur „down“ ohne -v verwenden.
+#   - Zugangsdaten (Tailscale-Key) liegen in docker/talevium-entwicklung/secrets/ und sind im Container nicht sichtbar.
 
 name: talevium-entwicklung
 
@@ -26,7 +28,7 @@ services:
       TS_USERSPACE: "false"
       TS_AUTH_ONCE: "true"
     volumes:
-      - tailscale-state:/var/lib/tailscale
+      - ${DOCKER_DATA:-/home/dev/docker/talevium-entwicklung}/tailscale:/var/lib/tailscale
     devices:
       - /dev/net/tun:/dev/net/tun
     cap_add:
@@ -46,19 +48,16 @@ services:
     network_mode: service:tailscale
     depends_on:
       - tailscale
+    environment:
+      GITHUB_SSH_KEY: ${GITHUB_SSH_KEY:-id_ed25519}
     volumes:
-      # Code und Dokumentation: dieser Klon des Repositorys (Standard: zwei Ebenen über diesem Verzeichnis)
-      - ${WORKSPACE_DIR:-../..}:/workspace
-      # Daten der Geschichte: eigenes Git-Repository (AE-16)
-      - ${GESCHICHTE_DIR:-/srv/talevium/geschichte}:/geschichte
-      # Öffentlicher SSH-Schlüssel deines Rechners – liegt auf dem Host, nur lesend eingebunden
-      - ${AUTHORIZED_KEYS_FILE:-/srv/talevium/secrets/dev_authorized_keys}:/etc/ssh/authorized_keys/dev:ro
       # Dauerhafte Zustände (AE-12): Home (Claude Code, Git-Einstellungen, VS-Code-Server), SSH-Host-Schlüssel
-      - dev-home:/home/dev
-      - ssh-hostkeys:/etc/ssh/hostkeys
+      - ${DOCKER_DATA:-/home/dev/docker/talevium-entwicklung}/home:/home/dev
+      - ${DOCKER_DATA:-/home/dev/docker/talevium-entwicklung}/ssh-hostkeys:/etc/ssh/hostkeys
+      # Öffentlicher SSH-Schlüssel deines Rechners – nur lesend
+      - ${DOCKER_DATA:-/home/dev/docker/talevium-entwicklung}/secrets/authorized_keys:/etc/ssh/authorized_keys/dev:ro
+      # Alle Repositorys (Code und Doku, Geschichte, …) – gleicher Pfad wie auf dem Host
+      - ${PROJECT_DIR:-/home/dev/project}:/home/dev/project
+      # Vorhandener SSH-Schlüssel für GitHub – nur lesend
+      - ${GITHUB_AUTH_DIR:-/home/dev/github-auth}:/home/dev/github-auth:ro
     restart: unless-stopped
-
-volumes:
-  tailscale-state:
-  dev-home:
-  ssh-hostkeys:
