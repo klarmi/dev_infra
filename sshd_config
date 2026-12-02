@@ -11,6 +11,9 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 AuthorizedKeysFile /etc/ssh/authorized_keys/%u
 
+# Anmeldungen der CLIs liegen auf dem VPS in ~/cli-auth (gemeinsam für alle Container)
+SetEnv CLAUDE_CONFIG_DIR=/home/dev/cli-auth/claude
+
 # VS Code Remote-SSH braucht Weiterleitungen
 AllowTcpForwarding yes
 AllowAgentForwarding yes

@@ -1,30 +1,42 @@
-# Entwicklungs-Container „talevium“
+# Entwicklungs-Container
 
-Ein Container auf dem VPS, in den sich VS Code per SSH verbindet. Darin: deine Projekte, Git und Claude Code.
-Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet.
+Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git und Claude Code.
+Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere Container können parallel laufen.
 
-**Stand:** Version siehe [VERSION](VERSION). Läuft seit 2026-12-02 (Anmeldung über Tailscale, Claude Code, GitHub-Zugang geprüft).
+**Stand:** Version siehe [VERSION](VERSION). Version 0.2 läuft seit 2026-12-02; 0.3 (Parameter, `~/cli-auth`) ist neu.
 
 ## Bedienung
 
 Auf dem VPS in `~/projects/talevium/infra/entwicklung`:
 
-| Skript | Was es tut |
+| Befehl | Was er tut |
 |---|---|
-| `./build.sh` | Baut den Container (einmalig und nach Änderungen am Dockerfile) |
-| `./start.sh` | Startet den Container |
-| `./stop.sh` | Stoppt den Container |
+| `./build.sh` | Baut das Image „entwicklung“ (einmalig und nach Änderungen am Dockerfile) – gilt für alle Container |
+| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222 |
+| `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 
-## Schlüssel – zwei verschiedene
+Beispiel, zwei Projekte parallel:
 
-| Wofür | Welcher | Was zu tun ist |
+```bash
+./start.sh talevium            # Port 2222
+./start.sh anderes-projekt 2223
+```
+
+`start.sh` gibt am Ende den passenden Eintrag für VS Code aus.
+
+## Schlüssel und Anmeldungen
+
+Alles liegt auf dem VPS und gilt für alle Container – nichts davon muss im Container neu eingerichtet werden.
+
+| Wofür | Auf dem VPS | Im Container |
 |---|---|---|
-| **Git** im Container (GitHub) | `~/github-auth/id_ed25519` | nichts – wird automatisch verwendet |
-| **Anmeldung** von VS Code am Container | `~/vc-auth/id_rsa.pub` (öffentlicher Teil deines VS-Code-Schlüssels) | nichts – wird automatisch verwendet |
+| Anmeldung von VS Code | `~/vc-auth/id_rsa.pub` | nur lesend |
+| Git (GitHub) | `~/github-auth/id_ed25519` | `/run/secrets/github`, nur lesend |
+| Anmeldungen der CLIs (Claude Code) | `~/cli-auth/claude` | `/home/dev/cli-auth`, schreibend – einmal anmelden, jeder weitere Container nutzt es mit |
 
 ## VS Code verbinden
 
-`start.sh` zeigt am Ende Adresse und Port. Eintrag in `C:\Users\<dein Name>\.ssh\config` auf deinem Rechner:
+Den Eintrag, den `start.sh` ausgibt, in `C:\Users\<dein Name>\.ssh\config` übernehmen, z. B.:
 
 ```
 Host talevium
@@ -38,24 +50,21 @@ Host talevium
 sie nicht und bricht mit „unknown key %U“ ab. Stattdessen `~/.ssh/…` schreiben.
 
 Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
-Im Terminal dort einmalig: `git config --global user.name …`, `git config --global user.email …`, `claude`.
+Einmalig je Container im Terminal: `git config --global user.name …` und `git config --global user.email …`.
 
 ## Was wo liegt
 
 | Auf dem VPS | Im Container |
 |---|---|
-| `~/projects/talevium` | `/home/dev/projects/talevium` – **nur dieses Projekt**, keine anderen des VPS |
-| `~/github-auth` | `/run/secrets/github` – nur lesend, nur für Git |
-| `~/vc-auth/id_rsa.pub` | Schlüssel für die Anmeldung von VS Code – nur lesend |
-| `~/docker/talevium/home` | `/home/dev` – Claude-Anmeldung, Git-Einstellungen; bleibt erhalten |
-| `~/docker/talevium/ssh-hostkeys` | SSH-Schlüssel des Containers; bleibt erhalten |
+| `~/projects/<projekt>` | `/home/dev/projects/<projekt>` – **nur dieses Projekt** |
+| `~/docker/<projekt>/home` | `/home/dev` – Git-Einstellungen, VS-Code-Server, Claude-Programm |
+| `~/docker/<projekt>/ssh-hostkeys` | SSH-Schlüssel des Containers |
+| `~/cli-auth`, `~/github-auth`, `~/vc-auth` | siehe oben |
 
 ## Hinweise
 
-- **Bin ich im Container?** Im Terminal `hostname` eingeben: Im Container erscheint eine Kennung wie `2dd11a492749`,
-  auf dem VPS `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
-- Anderer Port: `SSH_PORT=2223 ./start.sh` (dann auch in der SSH-Config).
-- Nach einem Neustart des VPS ggf. einmal `./start.sh`.
-- Im Container hat `dev` `sudo` – das wirkt nur im Container, nicht auf dem VPS. Docker des VPS ist aus dem
-  Container nicht erreichbar.
+- **Bin ich im Container?** Im Terminal `hostname` eingeben: Im Container erscheint der Projektname, auf dem VPS
+  `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
+- Nach einem Neustart des VPS ggf. die Container erneut mit `./start.sh` starten.
+- Im Container hat `dev` `sudo` – das wirkt nur im Container. Docker des VPS ist aus dem Container nicht erreichbar.
 - Bei einer Änderung am Container wird [VERSION](VERSION) erhöht.

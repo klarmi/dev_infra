@@ -15,6 +15,20 @@ for datei in .bashrc .profile .bash_logout; do
   fi
 done
 
+# --- Anmeldungen der CLIs: ~/cli-auth auf dem VPS, gemeinsam für alle Container ----------------------------
+# Claude Code legt dort alles ab (CLAUDE_CONFIG_DIR, gesetzt in sshd_config): Anmeldung, Einstellungen, Verlauf.
+CLAUDE_DIR="$HOME_DEV/cli-auth/claude"
+su dev -s /bin/sh -c "mkdir -p '$CLAUDE_DIR'" \
+  || echo "WARNUNG: $CLAUDE_DIR konnte nicht angelegt werden – ~/cli-auth auf dem VPS prüfen." >&2
+# Einmalig: frühere Anmeldung aus dem Home dieses Containers übernehmen, falls dort noch keine liegt
+if [ ! -f "$CLAUDE_DIR/.credentials.json" ] && [ -f "$HOME_DEV/.claude/.credentials.json" ]; then
+  if su dev -s /bin/sh -c "cp -an '$HOME_DEV/.claude/.' '$CLAUDE_DIR/' && { [ ! -f '$HOME_DEV/.claude.json' ] || cp -n '$HOME_DEV/.claude.json' '$CLAUDE_DIR/.claude.json'; }"; then
+    echo "Claude-Anmeldung aus dem Home nach ~/cli-auth/claude übernommen."
+  else
+    echo "WARNUNG: Übernahme der Claude-Anmeldung nach ~/cli-auth/claude fehlgeschlagen – dann einmal neu anmelden." >&2
+  fi
+fi
+
 # --- GitHub-Zugang: Schlüssel aus ~/github-auth des VPS, nur lesend unter /run/secrets/github ---------------
 # Nur Git nutzt ihn (core.sshCommand); bei jedem Start neu gesetzt.
 install -d -m 700 -o dev -g dev "$HOME_DEV/.ssh"
@@ -58,8 +72,12 @@ if [ ! -f /etc/ssh/authorized_keys/dev ] || [ ! -s /etc/ssh/authorized_keys/dev 
 fi
 
 # --- Hinweis, falls das Projektverzeichnis nicht dem Benutzer dev gehört ------------------------------------
-if [ -d "$HOME_DEV/projects/talevium" ] && [ "$(stat -c %u "$HOME_DEV/projects/talevium")" != "$(id -u dev)" ]; then
-  echo "WARNUNG: $HOME_DEV/projects/talevium gehört nicht dev (UID $(id -u dev)) – Image mit ./build.sh als Besitzer des Projekts bauen." >&2
+PROJEKT_DIR="$HOME_DEV/projects/${PROJEKT:-}"
+if [ -n "${PROJEKT:-}" ] && [ -d "$PROJEKT_DIR" ] && [ "$(stat -c %u "$PROJEKT_DIR")" != "$(id -u dev)" ]; then
+  echo "WARNUNG: $PROJEKT_DIR gehört nicht dev (UID $(id -u dev)) – Image mit ./build.sh als Besitzer des Projekts bauen." >&2
+fi
+if [ -d "$HOME_DEV/cli-auth" ] && [ "$(stat -c %u "$HOME_DEV/cli-auth")" != "$(id -u dev)" ]; then
+  echo "WARNUNG: ~/cli-auth gehört nicht dev (UID $(id -u dev)) – Anmeldungen können nicht gespeichert werden." >&2
 fi
 
 /usr/sbin/sshd -t
