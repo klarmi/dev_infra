@@ -11,9 +11,9 @@
 #   ~/vc-auth/id_rsa.pub   Anmeldung von VS Code
 #   ~/github-auth          Schlüssel für Git (nur lesend)
 #   ~/.env                 Variablen für alle Sitzungen, z. B. CLAUDE_CODE_OAUTH_TOKEN (nur lesend)
-#   ~/claude-config        Einstellungen, Verlauf und .claude.json von Claude Code (CLAUDE_CONFIG_DIR)
 #   ~/cli-auth             Anmeldungen weiterer CLIs – bleiben für den nächsten Container erhalten
-# Je Container: ~/docker/<projekt> (Home, SSH-Schlüssel des Containers).
+# Je Container: ~/docker/<projekt> (Home mit Claude-Konfiguration, Git-Einstellungen, VS-Code-Server;
+# SSH-Schlüssel des Containers). Getrennt wird über den Projektnamen.
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
@@ -64,7 +64,7 @@ if [ -n "$BELEGT_VON" ]; then
 fi
 
 mkdir -p "$DATEN/home" "$DATEN/ssh-hostkeys"
-mkdir -p "$HOME/cli-auth" "$HOME/claude-config" && chmod 700 "$HOME/cli-auth" "$HOME/claude-config"
+mkdir -p "$HOME/cli-auth" && chmod 700 "$HOME/cli-auth"
 
 # Variablen aus ~/.env (z. B. CLAUDE_CODE_OAUTH_TOKEN) – der Container setzt sie für alle SSH-Sitzungen
 ENV_DATEI="${ENV_DATEI:-$HOME/.env}"
@@ -88,7 +88,6 @@ docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   -v "$VERZEICHNIS:/home/dev/projects/$PROJEKT" \
   -v "$HOME/github-auth:/run/secrets/github:ro" \
   -v "$HOME/cli-auth:/home/dev/cli-auth" \
-  -v "$HOME/claude-config:/home/dev/claude-config" \
   "$IMAGE" >/dev/null
 
 cat <<EOF
