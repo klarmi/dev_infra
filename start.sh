@@ -10,7 +10,8 @@
 # Im Container ist nur ~/projects/<projekt> sichtbar. Gemeinsam für alle Container (auf dem VPS):
 #   ~/vc-auth/id_rsa.pub   Anmeldung von VS Code
 #   ~/github-auth          Schlüssel für Git (nur lesend)
-#   ~/cli-auth             Anmeldungen der CLIs (z. B. Claude Code) – bleiben für den nächsten Container erhalten
+#   ~/.env                 Variablen für alle Sitzungen, z. B. CLAUDE_CODE_OAUTH_TOKEN (nur lesend)
+#   ~/cli-auth             Anmeldungen weiterer CLIs – bleiben für den nächsten Container erhalten
 # Je Container: ~/docker/<projekt> (Home, SSH-Schlüssel des Containers).
 set -euo pipefail
 
@@ -63,9 +64,20 @@ fi
 
 mkdir -p "$DATEN/home" "$DATEN/ssh-hostkeys"
 mkdir -p "$HOME/cli-auth" && chmod 700 "$HOME/cli-auth"
+
+# Variablen aus ~/.env (z. B. CLAUDE_CODE_OAUTH_TOKEN) – der Container setzt sie für alle SSH-Sitzungen
+ENV_DATEI="${ENV_DATEI:-$HOME/.env}"
+ZUSATZ=()
+if [ -f "$ENV_DATEI" ]; then
+  ZUSATZ+=(-v "$ENV_DATEI:/run/secrets/env:ro")
+else
+  echo "HINWEIS: $ENV_DATEI fehlt – Claude Code muss sich im Container selbst anmelden." >&2
+fi
+
 docker rm -f "$PROJEKT" >/dev/null 2>&1 || true
 
 docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
+  "${ZUSATZ[@]}" \
   -p "$BIND_IP:$SSH_PORT:22" \
   -e PROJEKT="$PROJEKT" \
   -e GITHUB_SSH_KEY="$GITHUB_SSH_KEY" \

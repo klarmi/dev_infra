@@ -15,18 +15,41 @@ for datei in .bashrc .profile .bash_logout; do
   fi
 done
 
-# --- Anmeldungen der CLIs: ~/cli-auth auf dem VPS, gemeinsam für alle Container ----------------------------
-# Claude Code legt dort alles ab (CLAUDE_CONFIG_DIR, gesetzt in sshd_config): Anmeldung, Einstellungen, Verlauf.
-CLAUDE_DIR="$HOME_DEV/cli-auth/claude"
-su dev -s /bin/sh -c "mkdir -p '$CLAUDE_DIR'" \
-  || echo "WARNUNG: $CLAUDE_DIR konnte nicht angelegt werden – ~/cli-auth auf dem VPS prüfen." >&2
-# Einmalig: frühere Anmeldung aus dem Home dieses Containers übernehmen, falls dort noch keine liegt
-if [ ! -f "$CLAUDE_DIR/.credentials.json" ] && [ -f "$HOME_DEV/.claude/.credentials.json" ]; then
-  if su dev -s /bin/sh -c "cp -an '$HOME_DEV/.claude/.' '$CLAUDE_DIR/' && { [ ! -f '$HOME_DEV/.claude.json' ] || cp -n '$HOME_DEV/.claude.json' '$CLAUDE_DIR/.claude.json'; }"; then
-    echo "Claude-Anmeldung aus dem Home nach ~/cli-auth/claude übernommen."
-  else
-    echo "WARNUNG: Übernahme der Claude-Anmeldung nach ~/cli-auth/claude fehlgeschlagen – dann einmal neu anmelden." >&2
+# --- Variablen aus ~/.env des VPS für alle SSH-Sitzungen setzen (z. B. CLAUDE_CODE_OAUTH_TOKEN) -------------
+# Docker-Umgebungsvariablen erreichen SSH-Sitzungen nicht; deshalb trägt der Start sie als „SetEnv“ in die
+# Konfiguration des SSH-Dienstes ein. Die Datei liegt nur im Container (root, 600). Werte werden nie ausgegeben.
+ENV_DATEI=/run/secrets/env
+ENV_CONF=/etc/ssh/sshd_config.d/00-env.conf
+rm -f "$ENV_CONF"
+if [ -f "$ENV_DATEI" ]; then
+  re_doppelt='^"(.*)"$'
+  re_einfach="^'(.*)'$"
+  paare=()
+  while IFS= read -r zeile || [ -n "$zeile" ]; do
+    zeile="${zeile%$'\r'}"
+    [[ "$zeile" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    zeile="${zeile#export }"
+    name="${zeile%%=*}"
+    wert="${zeile#*=}"
+    if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || [ "$name" = "$zeile" ]; then
+      echo "WARNUNG: Eine Zeile in ~/.env ist kein NAME=WERT und wurde übersprungen." >&2
+      continue
+    fi
+    if [[ "$wert" =~ $re_doppelt ]] || [[ "$wert" =~ $re_einfach ]]; then
+      wert="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$wert" == *\"* ]]; then
+      echo "WARNUNG: $name aus ~/.env übersprungen (Wert enthält Anführungszeichen)." >&2
+      continue
+    fi
+    paare+=("\"$name=$wert\"")
+  done < "$ENV_DATEI"
+  if [ ${#paare[@]} -gt 0 ]; then
+    ( umask 077; echo "SetEnv ${paare[*]}" > "$ENV_CONF" )
+    echo "${#paare[@]} Variable(n) aus ~/.env für SSH-Sitzungen gesetzt."
   fi
+else
+  echo "HINWEIS: ~/.env des VPS ist nicht eingebunden – Claude Code muss sich dann selbst anmelden." >&2
 fi
 
 # --- GitHub-Zugang: Schlüssel aus ~/github-auth des VPS, nur lesend unter /run/secrets/github ---------------
