@@ -6,7 +6,7 @@ set -euo pipefail
 HOME_DEV=/home/dev
 GITHUB_KEY="/run/secrets/github/${GITHUB_SSH_KEY:-id_ed25519}"
 
-# --- Home (liegt auf dem VPS unter ~/docker/talevium/home) ------------------------------------
+# --- Home (liegt auf dem VPS unter ~/docker/<projekt>/home) -----------------------------------
 chown dev:dev "$HOME_DEV"
 for datei in .bashrc .profile .bash_logout; do
   if [ ! -f "$HOME_DEV/$datei" ] && [ -f "/etc/skel/$datei" ]; then

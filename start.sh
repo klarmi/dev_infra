@@ -24,7 +24,7 @@ fi
 PROJEKT="$1"
 SSH_PORT="${2:-2222}"
 NETZ="${3:-tailscale}"
-IMAGE=entwicklung:latest
+IMAGE=dev_infra:latest
 VERZEICHNIS="$HOME/projects/$PROJEKT"
 DATEN="$HOME/docker/$PROJEKT"
 LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"

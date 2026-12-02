@@ -1,11 +1,11 @@
 #!/bin/bash
-# Baut das Image „entwicklung“ – gemeinsam für alle Entwicklungs-Container.
+# Baut das Image „dev_infra“ – gemeinsam für alle Entwicklungs-Container.
 # Der Benutzer im Container bekommt dieselbe UID/GID wie du auf dem VPS – so gehören die Dateien in
 # ~/projects beiden gleichermaßen.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-docker build -t entwicklung:latest \
+docker build -t dev_infra:latest \
   --build-arg USER_UID="$(id -u)" \
   --build-arg USER_GID="$(id -g)" \
   .

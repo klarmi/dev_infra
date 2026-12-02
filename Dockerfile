@@ -1,11 +1,11 @@
 # Entwicklungs-Container für Talevium
-# Siehe docs/planung/03_entwicklungskonzept.md, Abschnitt 3, und README.md in diesem Verzeichnis.
+# Repository dev_infra – siehe README.md. Hintergrund: Entwicklungskonzept im Repository talevium.
 #
 # Enthält: SSH-Dienst (nur Schlüssel) für VS Code Remote-SSH, Git, Claude Code (für die Entwicklung).
 # Die Laufzeit der Programmiersprache kommt dazu, sobald sie entschieden ist (Pflichtenheft T-01).
 # Kein Zugriff auf die Container-Steuerung des Hosts.
 #
-# Das Home /home/dev wird vom VPS eingebunden (~/docker/talevium/home).
+# Das Home /home/dev wird vom VPS eingebunden (~/docker/<projekt>/home).
 # Deshalb wird Claude Code nicht hier, sondern beim ersten Start vom entrypoint.sh ins Home installiert.
 
 FROM debian:13-slim
@@ -32,7 +32,7 @@ RUN groupadd --gid "${USER_GID}" dev \
  && chmod 0440 /etc/sudoers.d/dev
 
 # SSH-Dienst: Einstellungen, Verzeichnis für dauerhafte Host-Schlüssel und eingebundene öffentliche Schlüssel
-COPY sshd_config /etc/ssh/sshd_config.d/talevium.conf
+COPY sshd_config /etc/ssh/sshd_config.d/dev_infra.conf
 RUN mkdir -p /run/sshd /etc/ssh/hostkeys /etc/ssh/authorized_keys \
  && chmod 755 /etc/ssh/authorized_keys \
  && rm -f /etc/ssh/ssh_host_*

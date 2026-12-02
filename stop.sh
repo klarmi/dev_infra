@@ -7,7 +7,7 @@ set -euo pipefail
 if [ $# -lt 1 ]; then
   echo "Aufruf: ./stop.sh <projekt>"
   echo "Laufende Entwicklungs-Container:"
-  docker ps --filter "ancestor=entwicklung:latest" --format '  {{.Names}}  ({{.Ports}})'
+  docker ps --filter "ancestor=dev_infra:latest" --format '  {{.Names}}  ({{.Ports}})'
   exit 1
 fi
 

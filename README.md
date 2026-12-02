@@ -1,17 +1,19 @@
-# Entwicklungs-Container
+# dev_infra – Entwicklungs-Container
 
 Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git und Claude Code.
 Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere Container können parallel laufen.
 
-**Stand:** Version siehe [VERSION](VERSION). Version 0.2 läuft seit 2026-12-02; ab 0.3 Parameter, ab 0.4 Variablen aus `~/.env` (Claude-Token).
+**Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
+`infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
+Ab 0.5 heißt das Image `dev_infra`.
 
 ## Bedienung
 
-Auf dem VPS in `~/projects/talevium/infra/entwicklung`:
+Auf dem VPS in `~/projects/dev_infra`:
 
 | Befehl | Was er tut |
 |---|---|
-| `./build.sh` | Baut das Image „entwicklung“ (einmalig und nach Änderungen am Dockerfile) – gilt für alle Container |
+| `./build.sh` | Baut das Image „dev_infra“ (einmalig und nach Änderungen am Dockerfile) – gilt für alle Container |
 | `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222 |
 | `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 
@@ -89,7 +91,7 @@ der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen li
   `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
 - **Direkte Verbindung testen** (ohne Tailscale): `./start.sh talevium 2222 extern` öffnet den Port auch auf der
   öffentlichen Adresse des VPS; `start.sh` gibt dafür einen eigenen Eintrag `talevium-direkt` aus. Das weicht von
-  „nur über VPN“ (AE-13) ab und ist nur zum Testen gedacht – zurück mit `./start.sh talevium`. Kommt die Verbindung
+  „nur über VPN“ (AE-13 im Pflichtenheft von talevium) ab und ist nur zum Testen gedacht – zurück mit `./start.sh talevium`. Kommt die Verbindung
   nicht zustande: Firewall im Hostinger-Panel, TCP-Port freigeben.
 - Nach einem Neustart des VPS ggf. die Container erneut mit `./start.sh` starten.
 - Nach einer Änderung an `~/.env` den Container neu starten (`./start.sh <projekt>`) und in VS Code neu verbinden.
