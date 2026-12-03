@@ -24,7 +24,7 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 - **Gedächtnis gehört ins Repository:** Was dauerhaft gelten soll, kommt in diese Datei; das automatische Gedächtnis
   von Claude Code ist je Rechner getrennt.
 
-## Festlegungen des Nutzers (Stand 0.7.0)
+## Festlegungen des Nutzers (Stand 0.8.0)
 
 | Thema | Festlegung |
 |---|---|
@@ -38,3 +38,4 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 | Weiterarbeiten ohne VS Code | tmux; Befehl `claude-sitzung` |
 | Namen | Repository und Image heißen `dev_infra` |
 | Python und Node.js (2026-12-02) | Wortlaut: „die container struktur muss um python als entwicklungs umgebung erweitert werden und um node.js“. Auf Rückfrage entschieden: Python 3.13 aus Debian (venv, pip) **plus uv**; **Node.js 26 LTS** mit npm; `npm install -g` ins Home (`~/.local`). Nicht gewählt: pnpm, build-essential. *Eigene Auslegung:* Node.js und uv aus ihren offiziellen Images (`node:<NODE_VERSION>-slim`, `ghcr.io/astral-sh/uv:<UV_VERSION>`), `python` = `python3`, uv kopiert statt Hardlinks (`/etc/uv/uv.toml`) |
+| Portbrücke zu anderen Containern (2026-12-03) | Wortlaut: „erweiter den container so das er ein portrange hat auf der er man sich mit andern container die ihre ports im host freigeben kann verbinden kann ziehl ist es das man z.b. einer Rest api die gerade entwickelt wird und im anderen container des Hosts läuft testen kann oder das man eine log schnittstelle abfragen kann die ein andere container bereit stellt / die ports der anderen container stellen diese immer beim localhost des host für die container bereit“. Auf Rückfrage entschieden: **Brücke für einen Portbereich** (nicht Host-Netz, nicht gemeinsames Docker-Netz), Bereich **8000-9000**, im Container erreichbar als `host.docker.internal:<port>`. *Eigene Auslegung:* ein Python-Programm `portbruecke` statt socat (ein Prozess für alle Ports); eigener Container `dev_infra-portbruecke` im Netz des Hosts, als `nobody` ohne Capabilities, lauscht auf dem Gateway des Docker-Standardnetzes; `start.sh` startet ihn (es bleibt bei drei Skripten) |

@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Portbrücke: macht Ports, die andere Container auf 127.0.0.1 des Hosts freigeben, für die
+Entwicklungs-Container erreichbar.
+
+  Aufruf:  portbruecke <adresse> <von> <bis>
+           z. B. portbruecke 172.17.0.1 8000 9000
+
+Läuft im Netz des Hosts (Container „dev_infra-portbruecke“, startet start.sh). Lauscht auf <adresse>
+(Gateway des Docker-Standardnetzes) für jeden Port von <von> bis <bis> und leitet jede Verbindung an
+127.0.0.1 des Hosts weiter, mit derselben Portnummer. Im Entwicklungs-Container heißt diese Adresse
+host.docker.internal. Ein Prozess für alle Ports.
+"""
+import asyncio
+import resource
+import sys
+
+ZIEL = "127.0.0.1"
+
+
+async def pumpe(leser, schreiber, beide):
+    """Kopiert eine Richtung. Ende der Daten wird weitergegeben, bei Fehler werden beide Seiten geschlossen."""
+    try:
+        while daten := await leser.read(65536):
+            schreiber.write(daten)
+            await schreiber.drain()
+        if schreiber.can_write_eof():
+            schreiber.write_eof()
+            return
+    except OSError:
+        pass
+    for s in beide:
+        s.close()
+
+
+async def verbindung(port, c_leser, c_schreiber):
+    try:
+        z_leser, z_schreiber = await asyncio.open_connection(ZIEL, port)
+    except OSError:
+        # Auf dem Host lauscht an diesem Port nichts – Verbindung gleich wieder schließen
+        c_schreiber.close()
+        return
+    beide = (c_schreiber, z_schreiber)
+    await asyncio.gather(pumpe(c_leser, z_schreiber, beide), pumpe(z_leser, c_schreiber, beide))
+    for s in beide:
+        s.close()
+
+
+async def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    adresse, von, bis = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+
+    # Ein offener Port braucht einen Dateideskriptor – Grenze auf das Erlaubte anheben
+    _, hart = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (hart, hart))
+
+    server, belegt = [], []
+    for port in range(von, bis + 1):
+        try:
+            server.append(await asyncio.start_server(
+                lambda r, w, p=port: verbindung(p, r, w), adresse, port))
+        except OSError:
+            belegt.append(port)
+
+    print(f"Portbrücke: {adresse}:{von}-{bis} → {ZIEL} (gleiche Portnummer), {len(server)} Ports offen.", flush=True)
+    if belegt:
+        liste = ", ".join(map(str, belegt[:20])) + (" …" if len(belegt) > 20 else "")
+        print(f"WARNUNG: {len(belegt)} Port(s) schon belegt und nicht weitergeleitet: {liste}", file=sys.stderr, flush=True)
+    if not server:
+        sys.exit("FEHLER: Kein Port geöffnet.")
+    await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

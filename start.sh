@@ -14,6 +14,10 @@
 #   ~/cli-auth             Anmeldungen weiterer CLIs – bleiben für den nächsten Container erhalten
 # Je Container: ~/docker/<projekt> (Home mit Claude-Konfiguration, Git-Einstellungen, VS-Code-Server;
 # SSH-Schlüssel des Containers). Getrennt wird über den Projektnamen.
+#
+# Portbrücke (gemeinsam für alle Container): Ports, die andere Container auf 127.0.0.1 des Hosts freigeben,
+# sind im Container unter host.docker.internal:<port> erreichbar – für den Bereich PORTBEREICH (Standard
+# 8000-9000, ändern: PORTBEREICH=8000-8099 ./start.sh …). Läuft als Container „dev_infra-portbruecke“.
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
@@ -29,6 +33,8 @@ VERZEICHNIS="$HOME/projects/$PROJEKT"
 DATEN="$HOME/docker/$PROJEKT"
 LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"
 GITHUB_SSH_KEY="${GITHUB_SSH_KEY:-id_ed25519}"
+PORTBEREICH="${PORTBEREICH:-8000-9000}"
+BRUECKE=dev_infra-portbruecke
 
 if ! [[ "$PROJEKT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "FEHLER: Ungültiger Projektname „$PROJEKT“ (erlaubt: Buchstaben, Ziffern, . _ -)." >&2
@@ -42,6 +48,13 @@ if ! [[ "$SSH_PORT" =~ ^[0-9]+$ ]]; then
   echo "FEHLER: Port „$SSH_PORT“ ist keine Zahl." >&2
   exit 1
 fi
+if ! [[ "$PORTBEREICH" =~ ^([0-9]+)-([0-9]+)$ ]] || [ "${BASH_REMATCH[1]}" -lt 1024 ] \
+   || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ] || [ "${BASH_REMATCH[2]}" -gt 65535 ]; then
+  echo "FEHLER: PORTBEREICH „$PORTBEREICH“ ungültig – Form von-bis, ab 1024, z. B. 8000-9000." >&2
+  exit 1
+fi
+PORT_VON="${BASH_REMATCH[1]}"
+PORT_BIS="${BASH_REMATCH[2]}"
 
 TS_IP="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
 case "$NETZ" in
@@ -81,6 +94,32 @@ if [ -n "$BELEGT_VON" ]; then
   exit 1
 fi
 
+# Portbrücke: lauscht auf dem Gateway des Docker-Standardnetzes (im Container: host.docker.internal) und leitet an
+# 127.0.0.1 des Hosts weiter. Nur innerhalb des Hosts erreichbar, nicht von außen.
+GATEWAY="$(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' 2>/dev/null \
+  | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)"
+if [ -z "$GATEWAY" ]; then
+  GATEWAY="$(ip -4 addr show docker0 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')"
+fi
+if [ -z "$GATEWAY" ]; then
+  echo "FEHLER: Gateway des Docker-Standardnetzes nicht gefunden (docker network inspect bridge)." >&2
+  exit 1
+fi
+# Neu starten nur, wenn sie fehlt oder sich Image, Adresse oder Bereich geändert haben – sonst würden
+# Verbindungen anderer Entwicklungs-Container unterbrochen
+BRUECKE_STAND="$(docker image inspect -f '{{.Id}}' "$IMAGE") $GATEWAY $PORTBEREICH"
+if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.stand"}}' "$BRUECKE" 2>/dev/null || true)" \
+     != "true $BRUECKE_STAND" ]; then
+  docker rm -f "$BRUECKE" >/dev/null 2>&1 || true
+  docker run -d --name "$BRUECKE" --network host --restart unless-stopped \
+    --user nobody --cap-drop ALL \
+    --label "dev_infra.stand=$BRUECKE_STAND" \
+    --entrypoint /usr/local/bin/portbruecke \
+    "$IMAGE" "$GATEWAY" "$PORT_VON" "$PORT_BIS" >/dev/null
+  sleep 2
+  docker logs "$BRUECKE" 2>&1 | sed 's/^/  /'
+fi
+
 mkdir -p "$DATEN/home" "$DATEN/ssh-hostkeys"
 mkdir -p "$HOME/cli-auth" && chmod 700 "$HOME/cli-auth"
 
@@ -98,6 +137,7 @@ docker rm -f "$PROJEKT" >/dev/null 2>&1 || true
 docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   "${ZUSATZ[@]}" \
   -p "$BIND_IP:$SSH_PORT:22" \
+  --add-host "host.docker.internal:$GATEWAY" \
   -e PROJEKT="$PROJEKT" \
   -e GITHUB_SSH_KEY="$GITHUB_SSH_KEY" \
   -v "$DATEN/home:/home/dev" \
@@ -125,6 +165,9 @@ Ordner in VS Code: /home/dev/projects/$PROJEKT
 
 Direkt im Projekt öffnen (auf deinem Rechner, z. B. als Verknüpfung):
   code --folder-uri "vscode-remote://ssh-remote+$HOST_ALIAS/home/dev/projects/$PROJEKT"
+
+Andere Container (Ports auf 127.0.0.1 des Hosts, Bereich $PORTBEREICH) im Container erreichbar als:
+  http://host.docker.internal:<port>
 EOF
 if [ "$NETZ" = "extern" ] && [ -n "$TS_IP" ]; then
   echo

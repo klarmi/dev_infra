@@ -3,7 +3,7 @@
 #
 # Enthält: SSH-Dienst (nur Schlüssel) für VS Code Remote-SSH, Git, Claude Code (für die Entwicklung),
 # tmux mit dem Befehl claude-sitzung (Claude arbeitet weiter, wenn VS Code nicht verbunden ist),
-# Python (Debian 13: 3.13, mit venv und pip) und uv, Node.js (LTS) mit npm.
+# Python (Debian 13: 3.13, mit venv und pip) und uv, Node.js (LTS) mit npm, Portbrücke zu anderen Containern.
 # Kein Zugriff auf die Container-Steuerung des Hosts.
 #
 # Das Home /home/dev wird vom VPS eingebunden (~/docker/<projekt>/home).
@@ -70,8 +70,12 @@ RUN mkdir -p /run/sshd /etc/ssh/hostkeys /etc/ssh/authorized_keys \
 COPY tmux.conf /etc/tmux.conf
 COPY claude-sitzung /usr/local/bin/claude-sitzung
 
+# Portbrücke: läuft als eigener Container im Netz des Hosts (startet start.sh) und macht die Ports, die andere
+# Container auf 127.0.0.1 des Hosts freigeben, in den Entwicklungs-Containern als host.docker.internal erreichbar
+COPY portbruecke /usr/local/bin/portbruecke
+
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/claude-sitzung \
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/claude-sitzung /usr/local/bin/portbruecke \
  && chmod 644 /etc/tmux.conf
 
 EXPOSE 22

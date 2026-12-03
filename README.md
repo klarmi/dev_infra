@@ -6,7 +6,7 @@ Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere
 
 **Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
 `infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
-Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js.
+Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern.
 
 ## Bedienung
 
@@ -15,7 +15,7 @@ Auf dem VPS in `~/projects/dev_infra`:
 | Befehl | Was er tut |
 |---|---|
 | `./build.sh` | Baut das Image „dev_infra“ (einmalig, nach Änderungen am Dockerfile und für Aktualisierungen; holt dabei neuere Basis-Images) – gilt für alle Container |
-| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222 |
+| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222. Startet bei Bedarf die [Portbrücke](#andere-container-erreichen-portbrücke) |
 | `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 
 Beispiel, zwei Projekte parallel:
@@ -100,6 +100,31 @@ Beides ist im Image und damit in jedem Container vorhanden:
 - **Version wechseln:** Im [Dockerfile](Dockerfile) `NODE_VERSION` bzw. `UV_VERSION` ändern und `./build.sh`
   ausführen. Danach jeden Container mit `./start.sh <projekt>` neu starten, denn erst dann nutzt er das neue Image.
   Das gilt nach jedem `./build.sh`.
+
+## Andere Container erreichen (Portbrücke)
+
+Ein anderer Container auf dem VPS gibt seinen Port auf `127.0.0.1` des Hosts frei, z. B. eine REST-API, die gerade
+entwickelt wird, oder eine Log-Schnittstelle. Dann erreichst du ihn aus jedem Entwicklungs-Container so:
+
+```bash
+curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf dem Host
+```
+
+- Das gilt für den **Portbereich 8000–9000**, die Portnummer bleibt gleich. Für einen anderen Bereich:
+  `PORTBEREICH=8000-8099 ./start.sh <projekt>`.
+- Dafür startet `start.sh` den Container **`dev_infra-portbruecke`**. Er gilt für alle Entwicklungs-Container
+  gemeinsam und läuft im Netz des Hosts, als Benutzer `nobody` ohne Sonderrechte.
+  - Er lauscht nur auf der Adresse des Docker-Netzes, von außen ist er nicht erreichbar.
+  - `start.sh` startet ihn nur neu, wenn sich Image oder Bereich ändern.
+- `localhost` im Container bleibt der Container selbst. Eigene Entwicklungsserver im Container können also auch Ports
+  aus dem Bereich nutzen.
+- **Die anderen Container geben Ports aus dem Bereich nur auf `127.0.0.1` frei**, also `-p 127.0.0.1:8001:8000`.
+  Mit einer Freigabe auf allen Adressen (`-p 8001:8000`) kollidieren sie mit der Portbrücke und starten nicht
+  („address already in use“).
+- **Kommt keine Antwort?** `docker logs dev_infra-portbruecke` zeigt, wie viele Ports offen sind und welche schon
+  belegt waren.
+- **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS den Weg vom
+  Docker-Netz zum Host. Bei ufw hilft: `sudo ufw allow in on docker0 proto tcp to any port 8000:9000`.
 
 ## Erweiterungen in VS Code (z. B. Claude Code)
 
