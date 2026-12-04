@@ -2,19 +2,23 @@
 """Portbrücke: macht Ports, die andere Container auf 127.0.0.1 des Hosts freigeben, für die
 Entwicklungs-Container erreichbar.
 
-  Aufruf:  portbruecke <adresse> <von> <bis>
-           z. B. portbruecke 172.17.0.1 8000 9000
+  Aufruf:  portbruecke <adresse> <von> <bis> <erlaubtes-netz>
+           z. B. portbruecke 172.16.2.1 8000 9000 172.16.2.0/24
 
 Läuft im Netz des Hosts (Container „dev_infra-portbruecke“, startet start.sh). Lauscht auf <adresse>
-(Gateway des Docker-Standardnetzes) für jeden Port von <von> bis <bis> und leitet jede Verbindung an
+(Gateway des Docker-Netzes „dev_infra“) für jeden Port von <von> bis <bis> und leitet jede Verbindung an
 127.0.0.1 des Hosts weiter, mit derselben Portnummer. Im Entwicklungs-Container heißt diese Adresse
 host.docker.internal. Ein Prozess für alle Ports.
+Angenommen werden nur Verbindungen aus <erlaubtes-netz> (den Entwicklungs-Containern) – jeder Container
+auf dem Host erreicht jede Adresse des Hosts, die Adresse allein schützt also nicht.
 """
 import asyncio
+import ipaddress
 import resource
 import sys
 
 ZIEL = "127.0.0.1"
+ERLAUBT = None  # wird in main() gesetzt
 
 
 async def pumpe(leser, schreiber, beide):
@@ -33,6 +37,11 @@ async def pumpe(leser, schreiber, beide):
 
 
 async def verbindung(port, c_leser, c_schreiber):
+    absender = c_schreiber.get_extra_info("peername")[0]
+    if ipaddress.ip_address(absender) not in ERLAUBT:
+        print(f"Abgewiesen: {absender} → Port {port} (nicht aus {ERLAUBT})", file=sys.stderr, flush=True)
+        c_schreiber.close()
+        return
     try:
         z_leser, z_schreiber = await asyncio.open_connection(ZIEL, port)
     except OSError:
@@ -46,9 +55,11 @@ async def verbindung(port, c_leser, c_schreiber):
 
 
 async def main():
-    if len(sys.argv) != 4:
+    global ERLAUBT
+    if len(sys.argv) != 5:
         sys.exit(__doc__)
     adresse, von, bis = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+    ERLAUBT = ipaddress.ip_network(sys.argv[4])
 
     # Ein offener Port braucht einen Dateideskriptor – Grenze auf das Erlaubte anheben
     _, hart = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -62,7 +73,8 @@ async def main():
         except OSError:
             belegt.append(port)
 
-    print(f"Portbrücke: {adresse}:{von}-{bis} → {ZIEL} (gleiche Portnummer), {len(server)} Ports offen.", flush=True)
+    print(f"Portbrücke: {adresse}:{von}-{bis} → {ZIEL} (gleiche Portnummer), {len(server)} Ports offen, "
+          f"nur für {ERLAUBT}.", flush=True)
     if belegt:
         liste = ", ".join(map(str, belegt[:20])) + (" …" if len(belegt) > 20 else "")
         print(f"WARNUNG: {len(belegt)} Port(s) schon belegt und nicht weitergeleitet: {liste}", file=sys.stderr, flush=True)

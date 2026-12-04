@@ -6,7 +6,7 @@ Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere
 
 **Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
 `infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
-Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern.
+Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern, ab 0.9 ein eigenes Netz `dev_infra`.
 
 ## Bedienung
 
@@ -114,17 +114,32 @@ curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf de
   `PORTBEREICH=8000-8099 ./start.sh <projekt>`.
 - Dafür startet `start.sh` den Container **`dev_infra-portbruecke`**. Er gilt für alle Entwicklungs-Container
   gemeinsam und läuft im Netz des Hosts, als Benutzer `nobody` ohne Sonderrechte.
-  - Er lauscht nur auf der Adresse des Docker-Netzes, von außen ist er nicht erreichbar.
-  - `start.sh` startet ihn nur neu, wenn sich Image oder Bereich ändern.
+  - Er lauscht nur auf der Adresse des Netzes `dev_infra` und nimmt nur Verbindungen aus diesem Netz an, also von
+    den Entwicklungs-Containern. Andere Container und Zugriffe von außen weist er ab.
+  - `start.sh` startet ihn nur neu, wenn sich Image, Netz oder Bereich ändern.
 - `localhost` im Container bleibt der Container selbst. Eigene Entwicklungsserver im Container können also auch Ports
   aus dem Bereich nutzen.
 - **Die anderen Container geben Ports aus dem Bereich nur auf `127.0.0.1` frei**, also `-p 127.0.0.1:8001:8000`.
   Mit einer Freigabe auf allen Adressen (`-p 8001:8000`) kollidieren sie mit der Portbrücke und starten nicht
   („address already in use“).
-- **Kommt keine Antwort?** `docker logs dev_infra-portbruecke` zeigt, wie viele Ports offen sind und welche schon
-  belegt waren.
+- **Kommt keine Antwort?** `docker logs dev_infra-portbruecke` zeigt, wie viele Ports offen sind, welche schon
+  belegt waren und welche Verbindungen abgewiesen wurden.
 - **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS den Weg vom
-  Docker-Netz zum Host. Bei ufw hilft: `sudo ufw allow in on docker0 proto tcp to any port 8000:9000`.
+  Netz `dev_infra` zum Host. Bei ufw hilft: `sudo ufw allow in on br-dev_infra proto tcp to any port 8000:9000`.
+
+## Netz der Entwicklungs-Container
+
+Alle Entwicklungs-Container laufen im Docker-Netz **`dev_infra`** (Schnittstelle auf dem VPS: `br-dev_infra`).
+`start.sh` legt es beim ersten Start an.
+
+- **Fremde Container erreichen die Entwicklungs-Container nicht.** Gemeint sind z. B. Apps aus dem Docker-Katalog von
+  Hostinger. Früher lagen alle zusammen im Standardnetz.
+- **Die Entwicklungs-Container sehen sich auch untereinander nicht.** Jeder erreicht nur den Host (Portbrücke) und
+  das Internet.
+- VS Code kommt wie bisher über den SSH-Port (`start.sh`) hinein.
+- Ein Container aus einer Version vor 0.9 kommt erst mit dem nächsten `./start.sh <projekt>` ins neue Netz.
+- Ein eigenes Netz für Test-Container gibt es noch nicht. Es wird sinnvoll, sobald Test-Container direkt über ihren
+  Namen erreichbar sein sollen. Bis dahin geht der Weg über die Portbrücke.
 
 ## Erweiterungen in VS Code (z. B. Claude Code)
 

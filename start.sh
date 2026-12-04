@@ -15,6 +15,9 @@
 # Je Container: ~/docker/<projekt> (Home mit Claude-Konfiguration, Git-Einstellungen, VS-Code-Server;
 # SSH-Schlüssel des Containers). Getrennt wird über den Projektnamen.
 #
+# Netz: Alle Entwicklungs-Container laufen im Docker-Netz „dev_infra“ (legt start.sh bei Bedarf an). Fremde
+# Container erreichen sie nicht, und sie sehen sich auch untereinander nicht.
+#
 # Portbrücke (gemeinsam für alle Container): Ports, die andere Container auf 127.0.0.1 des Hosts freigeben,
 # sind im Container unter host.docker.internal:<port> erreichbar – für den Bereich PORTBEREICH (Standard
 # 8000-9000, ändern: PORTBEREICH=8000-8099 ./start.sh …). Läuft als Container „dev_infra-portbruecke“.
@@ -35,6 +38,7 @@ LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"
 GITHUB_SSH_KEY="${GITHUB_SSH_KEY:-id_ed25519}"
 PORTBEREICH="${PORTBEREICH:-8000-9000}"
 BRUECKE=dev_infra-portbruecke
+NETZ=dev_infra
 
 if ! [[ "$PROJEKT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "FEHLER: Ungültiger Projektname „$PROJEKT“ (erlaubt: Buchstaben, Ziffern, . _ -)." >&2
@@ -94,20 +98,28 @@ if [ -n "$BELEGT_VON" ]; then
   exit 1
 fi
 
-# Portbrücke: lauscht auf dem Gateway des Docker-Standardnetzes (im Container: host.docker.internal) und leitet an
-# 127.0.0.1 des Hosts weiter. Nur innerhalb des Hosts erreichbar, nicht von außen.
-GATEWAY="$(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' 2>/dev/null \
-  | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)"
-if [ -z "$GATEWAY" ]; then
-  GATEWAY="$(ip -4 addr show docker0 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')"
+# Eigenes Netz für alle Entwicklungs-Container: Fremde Container auf dem VPS erreichen sie nicht, und sie erreichen
+# sich auch untereinander nicht (enable_icc=false) – nur den Host (Portbrücke) und das Internet.
+if ! docker network inspect "$NETZ" >/dev/null 2>&1; then
+  docker network create --driver bridge \
+    -o com.docker.network.bridge.name="br-$NETZ" \
+    -o com.docker.network.bridge.enable_icc=false \
+    "$NETZ" >/dev/null
+  echo "Netz „$NETZ“ angelegt (Schnittstelle br-$NETZ)."
 fi
+NETZ_SUBNETZ=""
+GATEWAY=""
+read -r NETZ_SUBNETZ GATEWAY < <(docker network inspect "$NETZ" \
+  -f '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{"\n"}}{{end}}' | grep -E '^[0-9.]+/[0-9]+ [0-9.]+$' | head -n1) || true
 if [ -z "$GATEWAY" ]; then
-  echo "FEHLER: Gateway des Docker-Standardnetzes nicht gefunden (docker network inspect bridge)." >&2
+  echo "FEHLER: Adressen des Netzes „$NETZ“ nicht gefunden (docker network inspect $NETZ)." >&2
   exit 1
 fi
-# Neu starten nur, wenn sie fehlt oder sich Image, Adresse oder Bereich geändert haben – sonst würden
-# Verbindungen anderer Entwicklungs-Container unterbrochen
-BRUECKE_STAND="$(docker image inspect -f '{{.Id}}' "$IMAGE") $GATEWAY $PORTBEREICH"
+
+# Portbrücke: lauscht auf dem Gateway dieses Netzes (im Container: host.docker.internal), nimmt nur Verbindungen
+# aus dem Netz an und leitet sie an 127.0.0.1 des Hosts weiter. Neu starten nur, wenn sie fehlt oder sich Image,
+# Netz oder Bereich geändert haben – sonst würden Verbindungen anderer Entwicklungs-Container unterbrochen.
+BRUECKE_STAND="$(docker image inspect -f '{{.Id}}' "$IMAGE") $NETZ_SUBNETZ $GATEWAY $PORTBEREICH"
 if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.stand"}}' "$BRUECKE" 2>/dev/null || true)" \
      != "true $BRUECKE_STAND" ]; then
   docker rm -f "$BRUECKE" >/dev/null 2>&1 || true
@@ -115,7 +127,7 @@ if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.
     --user nobody --cap-drop ALL \
     --label "dev_infra.stand=$BRUECKE_STAND" \
     --entrypoint /usr/local/bin/portbruecke \
-    "$IMAGE" "$GATEWAY" "$PORT_VON" "$PORT_BIS" >/dev/null
+    "$IMAGE" "$GATEWAY" "$PORT_VON" "$PORT_BIS" "$NETZ_SUBNETZ" >/dev/null
   sleep 2
   docker logs "$BRUECKE" 2>&1 | sed 's/^/  /'
 fi
@@ -136,6 +148,7 @@ docker rm -f "$PROJEKT" >/dev/null 2>&1 || true
 
 docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   "${ZUSATZ[@]}" \
+  --network "$NETZ" \
   -p "$BIND_IP:$SSH_PORT:22" \
   --add-host "host.docker.internal:$GATEWAY" \
   -e PROJEKT="$PROJEKT" \
