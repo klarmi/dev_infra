@@ -127,6 +127,16 @@ curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf de
 - **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS den Weg vom
   Netz `dev_infra` zum Host. Bei ufw hilft: `sudo ufw allow in on br-dev_infra proto tcp to any port 8000:9000`.
 
+## Doku im Container
+
+Jeder Container bringt eine kurze Doku mit: wofür er da ist, was wo liegt und wie die Verbindungen gehen.
+
+- Im Terminal anzeigen mit **`dev-info`**. Jedes neue Terminal weist mit einer Zeile darauf hin.
+- **Claude Code im Container liest sie in jeder Sitzung.** Sie liegt unter `/etc/claude-code/CLAUDE.md`, dem Ort für
+  verwaltete Anweisungen, und lässt sich nicht abwählen. Die `CLAUDE.md` des Projekts gilt zusätzlich.
+- Die Vorlage ist [container-doku.md](container-doku.md). Beim Start setzt der Container Projekt, Version und
+  Portbereich ein. Ändert sich etwas am Container, wird die Vorlage mit angepasst.
+
 ## Netz der Entwicklungs-Container
 
 Alle Entwicklungs-Container laufen im Docker-Netz **`dev_infra`** (Schnittstelle auf dem VPS: `br-dev_infra`).

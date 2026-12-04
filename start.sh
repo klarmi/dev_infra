@@ -152,6 +152,7 @@ docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   -p "$BIND_IP:$SSH_PORT:22" \
   --add-host "host.docker.internal:$GATEWAY" \
   -e PROJEKT="$PROJEKT" \
+  -e PORTBEREICH="$PORTBEREICH" \
   -e GITHUB_SSH_KEY="$GITHUB_SSH_KEY" \
   -v "$DATEN/home:/home/dev" \
   -v "$DATEN/ssh-hostkeys:/etc/ssh/hostkeys" \

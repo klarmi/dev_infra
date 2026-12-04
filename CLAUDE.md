@@ -16,7 +16,8 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
   im **Wortlaut** festhalten (unten unter „Festlegungen“), eigene Auslegungen kennzeichnen.
 - **Einfach halten:** Erst prüfen, was auf dem VPS schon vorhanden ist (Tailscale, Verzeichnisse, Schlüssel), und darauf
   aufbauen. Wenige, klar benannte Skripte statt Compose-, env- und Wrapper-Konstrukten. Erst die minimale Variante.
-- **Bei jeder Änderung am Container** `VERSION` erhöhen und die README nachziehen. Shell-Skripte mit `bash -n`
+- **Bei jeder Änderung am Container** `VERSION` erhöhen, die README und die Doku im Container
+  ([container-doku.md](container-doku.md)) nachziehen. Shell-Skripte mit `bash -n`
   prüfen; Zeilenenden LF (`.gitattributes`). Lokal gibt es kein Docker – der Build auf dem VPS ist der Test; das
   ehrlich so sagen.
 - **Kommunikation:** knapp; Nachrichten des Nutzers haben oft Tippfehler – bei Mehrdeutigkeit nachfragen statt raten.
@@ -24,7 +25,7 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 - **Gedächtnis gehört ins Repository:** Was dauerhaft gelten soll, kommt in diese Datei; das automatische Gedächtnis
   von Claude Code ist je Rechner getrennt.
 
-## Festlegungen des Nutzers (Stand 0.9.0)
+## Festlegungen des Nutzers (Stand 0.10.0)
 
 | Thema | Festlegung |
 |---|---|
@@ -40,3 +41,4 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 | Python und Node.js (2026-12-02) | Wortlaut: „die container struktur muss um python als entwicklungs umgebung erweitert werden und um node.js“. Auf Rückfrage entschieden: Python 3.13 aus Debian (venv, pip) **plus uv**; **Node.js 26 LTS** mit npm; `npm install -g` ins Home (`~/.local`). Nicht gewählt: pnpm, build-essential. *Eigene Auslegung:* Node.js und uv aus ihren offiziellen Images (`node:<NODE_VERSION>-slim`, `ghcr.io/astral-sh/uv:<UV_VERSION>`), `python` = `python3`, uv kopiert statt Hardlinks (`/etc/uv/uv.toml`) |
 | Portbrücke zu anderen Containern (2026-12-03) | Wortlaut: „erweiter den container so das er ein portrange hat auf der er man sich mit andern container die ihre ports im host freigeben kann verbinden kann ziehl ist es das man z.b. einer Rest api die gerade entwickelt wird und im anderen container des Hosts läuft testen kann oder das man eine log schnittstelle abfragen kann die ein andere container bereit stellt / die ports der anderen container stellen diese immer beim localhost des host für die container bereit“. Auf Rückfrage entschieden: **Brücke für einen Portbereich** (nicht Host-Netz, nicht gemeinsames Docker-Netz), Bereich **8000-9000**, im Container erreichbar als `host.docker.internal:<port>`. *Eigene Auslegung:* ein Python-Programm `portbruecke` statt socat (ein Prozess für alle Ports); eigener Container `dev_infra-portbruecke` im Netz des Hosts, als `nobody` ohne Capabilities, lauscht auf dem Gateway des Docker-Standardnetzes; `start.sh` startet ihn (es bleibt bei drei Skripten) |
 | Docker-Netz der Entwicklungs-Container (2026-12-04) | Wortlaut: „wäre es dann nicht sinnvoll wenn wir für unseren etwicklungs container netzwerke anlegen ... ggf 2 ein für test container eine für entwicklungs container?“. Auf Rückfrage entschieden: **ein Netz `dev_infra`** für alle Entwicklungs-Container (kein Test-Netz vorerst – erst, wenn Test-Container direkt über den Namen erreichbar sein sollen); die Entwicklungs-Container **sehen sich untereinander nicht**. *Eigene Auslegung:* `enable_icc=false`, Schnittstelle `br-dev_infra`; die Portbrücke lauscht auf dem Gateway dieses Netzes und nimmt nur Verbindungen aus seinem Subnetz an (jeder Container erreicht jede Host-Adresse, die Adresse allein schützt nicht) |
+| Doku im Container (2026-12-04) | Wortlaut: „im container soll immer eine doku enthalten sein für was der container gedacht ist und wie die verbindungen zu nutzen sind“. *Eigene Auslegung:* Vorlage `container-doku.md`, beim Start mit Projekt, Version und Portbereich nach `/etc/claude-code/CLAUDE.md` geschrieben (Claude Code lädt sie in jeder Sitzung, nicht abwählbar); für Menschen der Befehl `dev-info` und ein Hinweis in jedem interaktiven Terminal |

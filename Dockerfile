@@ -74,6 +74,13 @@ COPY claude-sitzung /usr/local/bin/claude-sitzung
 # Container auf 127.0.0.1 des Hosts freigeben, in den Entwicklungs-Containern als host.docker.internal erreichbar
 COPY portbruecke /usr/local/bin/portbruecke
 
+# Doku im Container: Vorlage, aus der entrypoint.sh bei jedem Start /etc/claude-code/CLAUDE.md erzeugt (Claude Code
+# liest sie in jeder Sitzung). Für Menschen: Befehl dev-info, Hinweis in jedem interaktiven Terminal.
+COPY container-doku.md VERSION /usr/local/share/dev_infra/
+RUN printf '#!/bin/sh\nexec cat /etc/claude-code/CLAUDE.md\n' > /usr/local/bin/dev-info \
+ && chmod 755 /usr/local/bin/dev-info \
+ && echo 'echo "Entwicklungs-Container – wofür er da ist und wie die Verbindungen gehen: dev-info"' >> /etc/bash.bashrc
+
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/claude-sitzung /usr/local/bin/portbruecke \
  && chmod 644 /etc/tmux.conf

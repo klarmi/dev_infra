@@ -79,6 +79,15 @@ if [ ! -x "$HOME_DEV/.local/bin/claude" ]; then
     || echo "WARNUNG: Installation von Claude Code fehlgeschlagen – später im Terminal: curl -fsSL https://claude.ai/install.sh | bash" >&2
 fi
 
+# --- Doku für diesen Container: aus der Vorlage mit Projekt, Version und Portbereich (anzeigen: dev-info) --------
+# Unter /etc/claude-code/CLAUDE.md liest Claude Code sie in jeder Sitzung (verwaltete Anweisungen, nicht abwählbar).
+install -d -m 755 /etc/claude-code
+sed -e "s|{{PROJEKT}}|${PROJEKT:-?}|g" \
+    -e "s|{{VERSION}}|$(cat /usr/local/share/dev_infra/VERSION)|g" \
+    -e "s|{{PORTBEREICH}}|${PORTBEREICH:-?}|g" \
+    /usr/local/share/dev_infra/container-doku.md > /etc/claude-code/CLAUDE.md
+chmod 644 /etc/claude-code/CLAUDE.md
+
 # --- SSH-Host-Schlüssel nur beim ersten Start erzeugen (sonst meldet VS Code bei jedem Neubau einen Wechsel) --
 for typ in ed25519 rsa; do
   datei="/etc/ssh/hostkeys/ssh_host_${typ}_key"
