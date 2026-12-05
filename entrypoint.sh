@@ -85,6 +85,7 @@ install -d -m 755 /etc/claude-code
 sed -e "s|{{PROJEKT}}|${PROJEKT:-?}|g" \
     -e "s|{{VERSION}}|$(cat /usr/local/share/dev_infra/VERSION)|g" \
     -e "s|{{PORTBEREICH}}|${PORTBEREICH:-?}|g" \
+    -e "s|{{VPN_ADRESSE}}|${VPN_ADRESSE:-<Tailscale-Adresse des VPS>}|g" \
     /usr/local/share/dev_infra/container-doku.md > /etc/claude-code/CLAUDE.md
 chmod 644 /etc/claude-code/CLAUDE.md
 

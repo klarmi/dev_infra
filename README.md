@@ -110,13 +110,20 @@ entwickelt wird, oder eine Log-Schnittstelle. Dann erreichst du ihn aus jedem En
 curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf dem Host
 ```
 
+**Von deinem Rechner aus** erreichst du dieselben Ports über das VPN, z. B. um die Anwendung im Browser zu testen:
+`http://<Tailscale-Adresse des VPS>:8001/`. Die Adresse zeigt `start.sh` am Ende an. Das geht nur aus dem VPN
+(Tailscale), nicht aus dem Internet.
+
 - Das gilt für den **Portbereich 8000–9000**, die Portnummer bleibt gleich. Für einen anderen Bereich:
   `PORTBEREICH=8000-8099 ./start.sh <projekt>`.
 - Dafür startet `start.sh` den Container **`dev_infra-portbruecke`**. Er gilt für alle Entwicklungs-Container
   gemeinsam und läuft im Netz des Hosts, als Benutzer `nobody` ohne Sonderrechte.
-  - Er lauscht nur auf der Adresse des Netzes `dev_infra` und nimmt nur Verbindungen aus diesem Netz an, also von
-    den Entwicklungs-Containern. Andere Container und Zugriffe von außen weist er ab.
-  - `start.sh` startet ihn nur neu, wenn sich Image, Netz oder Bereich ändern.
+  - Er lauscht auf zwei Adressen und prüft jeweils den Absender. Auf der Adresse des Netzes `dev_infra` nimmt er nur
+    die Entwicklungs-Container an. Auf der Tailscale-Adresse des VPS nimmt er nur Geräte im VPN an
+    (`100.64.0.0/10`). Andere Container und Zugriffe aus dem Internet kommen nicht durch.
+  - Ist Tailscale beim Start des VPS noch nicht verbunden, macht das nichts: Verbindungen kommen an, sobald die
+    Adresse da ist.
+  - `start.sh` startet ihn nur neu, wenn sich Image, Adressen oder Bereich ändern.
 - `localhost` im Container bleibt der Container selbst. Eigene Entwicklungsserver im Container können also auch Ports
   aus dem Bereich nutzen.
 - **Die anderen Container geben Ports aus dem Bereich nur auf `127.0.0.1` frei**, also `-p 127.0.0.1:8001:8000`.
@@ -124,8 +131,9 @@ curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf de
   („address already in use“).
 - **Kommt keine Antwort?** `docker logs dev_infra-portbruecke` zeigt, wie viele Ports offen sind, welche schon
   belegt waren und welche Verbindungen abgewiesen wurden.
-- **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS den Weg vom
-  Netz `dev_infra` zum Host. Bei ufw hilft: `sudo ufw allow in on br-dev_infra proto tcp to any port 8000:9000`.
+- **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS. Bei ufw hilft
+  aus dem Container `sudo ufw allow in on br-dev_infra proto tcp to any port 8000:9000` und vom Rechner aus
+  `sudo ufw allow in on tailscale0 proto tcp to any port 8000:9000`.
 
 ## Doku im Container
 

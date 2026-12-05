@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Portbrücke: macht Ports, die andere Container auf 127.0.0.1 des Hosts freigeben, für die
-Entwicklungs-Container erreichbar.
+"""Portbrücke: macht Ports, die andere Container auf 127.0.0.1 des Hosts freigeben, erreichbar – für die
+Entwicklungs-Container und für deinen Rechner im VPN.
 
-  Aufruf:  portbruecke <adresse> <von> <bis> <erlaubtes-netz>
-           z. B. portbruecke 172.16.2.1 8000 9000 172.16.2.0/24
+  Aufruf:  portbruecke <von> <bis> <adresse>=<erlaubtes-netz> [<adresse>=<erlaubtes-netz> …]
+           z. B. portbruecke 8000 9000 172.16.2.1=172.16.2.0/24 100.126.61.100=100.64.0.0/10
 
-Läuft im Netz des Hosts (Container „dev_infra-portbruecke“, startet start.sh). Lauscht auf <adresse>
-(Gateway des Docker-Netzes „dev_infra“) für jeden Port von <von> bis <bis> und leitet jede Verbindung an
-127.0.0.1 des Hosts weiter, mit derselben Portnummer. Im Entwicklungs-Container heißt diese Adresse
-host.docker.internal. Ein Prozess für alle Ports.
-Angenommen werden nur Verbindungen aus <erlaubtes-netz> (den Entwicklungs-Containern) – jeder Container
-auf dem Host erreicht jede Adresse des Hosts, die Adresse allein schützt also nicht.
+Läuft im Netz des Hosts (Container „dev_infra-portbruecke“, startet start.sh). Lauscht auf jeder <adresse> für jeden
+Port von <von> bis <bis> und leitet jede Verbindung an 127.0.0.1 des Hosts weiter, mit derselben Portnummer.
+Angenommen werden nur Verbindungen aus dem erlaubten Netz der jeweiligen Adresse – jeder Container auf dem Host
+erreicht jede Adresse des Hosts, die Adresse allein schützt also nicht. Üblich sind zwei Adressen:
+  - Gateway des Docker-Netzes „dev_infra“, erlaubt dessen Subnetz: für die Entwicklungs-Container
+    (dort heißt die Adresse host.docker.internal)
+  - Tailscale-Adresse des VPS, erlaubt 100.64.0.0/10: für deinen Rechner im VPN
+Eine Adresse darf beim Start noch fehlen (z. B. Tailscale noch nicht verbunden): Unter Linux wird mit IP_FREEBIND
+gebunden, Verbindungen kommen an, sobald die Adresse da ist. Ein Prozess für alle Ports.
 """
 import asyncio
 import ipaddress
 import resource
+import socket
 import sys
 
 ZIEL = "127.0.0.1"
-ERLAUBT = None  # wird in main() gesetzt
+IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)  # Linux
 
 
 async def pumpe(leser, schreiber, beide):
@@ -36,10 +40,10 @@ async def pumpe(leser, schreiber, beide):
         s.close()
 
 
-async def verbindung(port, c_leser, c_schreiber):
+async def verbindung(port, erlaubt, c_leser, c_schreiber):
     absender = c_schreiber.get_extra_info("peername")[0]
-    if ipaddress.ip_address(absender) not in ERLAUBT:
-        print(f"Abgewiesen: {absender} → Port {port} (nicht aus {ERLAUBT})", file=sys.stderr, flush=True)
+    if ipaddress.ip_address(absender) not in erlaubt:
+        print(f"Abgewiesen: {absender} → Port {port} (nicht aus {erlaubt})", file=sys.stderr, flush=True)
         c_schreiber.close()
         return
     try:
@@ -54,30 +58,50 @@ async def verbindung(port, c_leser, c_schreiber):
         s.close()
 
 
+def lauscher(adresse, port):
+    """Socket, der auf adresse:port lauscht – unter Linux auch, wenn die Adresse (noch) nicht vorhanden ist."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform.startswith("linux"):
+            s.setsockopt(socket.IPPROTO_IP, IP_FREEBIND, 1)
+        s.bind((adresse, port))
+        s.listen(128)
+        s.setblocking(False)
+        return s
+    except OSError:
+        s.close()
+        raise
+
+
 async def main():
-    global ERLAUBT
-    if len(sys.argv) != 5:
+    if len(sys.argv) < 4 or any("=" not in a for a in sys.argv[3:]):
         sys.exit(__doc__)
-    adresse, von, bis = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    ERLAUBT = ipaddress.ip_network(sys.argv[4])
+    von, bis = int(sys.argv[1]), int(sys.argv[2])
+    ziele = [(a.split("=", 1)[0], ipaddress.ip_network(a.split("=", 1)[1])) for a in sys.argv[3:]]
 
     # Ein offener Port braucht einen Dateideskriptor – Grenze auf das Erlaubte anheben
     _, hart = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (hart, hart))
 
-    server, belegt = [], []
-    for port in range(von, bis + 1):
-        try:
+    server = []
+    for adresse, erlaubt in ziele:
+        offen, belegt = 0, []
+        for port in range(von, bis + 1):
+            try:
+                sock = lauscher(adresse, port)
+            except OSError:
+                belegt.append(port)
+                continue
             server.append(await asyncio.start_server(
-                lambda r, w, p=port: verbindung(p, r, w), adresse, port))
-        except OSError:
-            belegt.append(port)
-
-    print(f"Portbrücke: {adresse}:{von}-{bis} → {ZIEL} (gleiche Portnummer), {len(server)} Ports offen, "
-          f"nur für {ERLAUBT}.", flush=True)
-    if belegt:
-        liste = ", ".join(map(str, belegt[:20])) + (" …" if len(belegt) > 20 else "")
-        print(f"WARNUNG: {len(belegt)} Port(s) schon belegt und nicht weitergeleitet: {liste}", file=sys.stderr, flush=True)
+                lambda r, w, p=port, e=erlaubt: verbindung(p, e, r, w), sock=sock))
+            offen += 1
+        print(f"Portbrücke: {adresse}:{von}-{bis} → {ZIEL} (gleiche Portnummer), {offen} Ports offen, "
+              f"nur für {erlaubt}.", flush=True)
+        if belegt:
+            liste = ", ".join(map(str, belegt[:20])) + (" …" if len(belegt) > 20 else "")
+            print(f"WARNUNG: {adresse}: {len(belegt)} Port(s) schon belegt und nicht weitergeleitet: {liste}",
+                  file=sys.stderr, flush=True)
     if not server:
         sys.exit("FEHLER: Kein Port geöffnet.")
     await asyncio.Event().wait()

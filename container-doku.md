@@ -32,12 +32,14 @@ Alles andere, z. B. `/usr`, `/etc` oder `/tmp`, gehört zum Image und ist nach e
 | Wohin | Wie |
 |---|---|
 | **Andere Container auf dem VPS** (z. B. REST-API, Log-Schnittstelle) | `http://host.docker.internal:<port>` erreicht `127.0.0.1:<port>` des Hosts, für die Ports **{{PORTBEREICH}}** (Portbrücke). Lauscht auf dem Host nichts an dem Port, wird die Verbindung sofort geschlossen (curl: „Empty reply from server“). |
-| **Eigene Server in diesem Container** | `localhost` ist der Container selbst. Ports aus dem Bereich sind frei nutzbar. Im Browser auf deinem Rechner: VS Code leitet den Port weiter (Ansicht „Ports“). |
+| **Dieselben Container vom Rechner des Nutzers aus** (z. B. die App im Browser testen) | `http://{{VPN_ADRESSE}}:<port>`, gleicher Portbereich, nur aus dem VPN (Tailscale), nicht öffentlich. |
+| **Eigene Server in diesem Container** | `localhost` ist der Container selbst. Ports aus dem Bereich sind frei nutzbar. Im Browser auf dem Rechner des Nutzers: VS Code leitet den Port weiter (Ansicht „Ports“). Über die VPN-Adresse sind sie nicht erreichbar. |
 | Andere Entwicklungs-Container | nicht erreichbar (Docker-Netz `dev_infra`, die Container sind voneinander getrennt) |
 | Internet | frei (z. B. Pakete, GitHub, APIs) |
-| Von außen herein | nur SSH für VS Code |
+| Von außen herein | SSH für VS Code und die Portbrücke, beides nur über das VPN (Ausnahme: SSH im Testmodus `extern`) |
 
-Beispiel: `curl -s http://host.docker.internal:8001/health`
+Beispiel: `curl -s http://host.docker.internal:8001/health` hier im Container, `http://{{VPN_ADRESSE}}:8001/health` vom
+Rechner des Nutzers.
 
 ## Grenzen
 

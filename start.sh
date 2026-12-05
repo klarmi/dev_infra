@@ -19,8 +19,9 @@
 # Container erreichen sie nicht, und sie sehen sich auch untereinander nicht.
 #
 # Portbrücke (gemeinsam für alle Container): Ports, die andere Container auf 127.0.0.1 des Hosts freigeben,
-# sind im Container unter host.docker.internal:<port> erreichbar – für den Bereich PORTBEREICH (Standard
-# 8000-9000, ändern: PORTBEREICH=8000-8099 ./start.sh …). Läuft als Container „dev_infra-portbruecke“.
+# sind im Container unter host.docker.internal:<port> erreichbar und von deinem Rechner über das VPN unter
+# <Tailscale-Adresse des VPS>:<port> – für den Bereich PORTBEREICH (Standard 8000-9000, ändern:
+# PORTBEREICH=8000-8099 ./start.sh …). Läuft als Container „dev_infra-portbruecke“.
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
@@ -38,7 +39,8 @@ LOGIN_SCHLUESSEL="${LOGIN_SCHLUESSEL:-$HOME/vc-auth/id_rsa.pub}"
 GITHUB_SSH_KEY="${GITHUB_SSH_KEY:-id_ed25519}"
 PORTBEREICH="${PORTBEREICH:-8000-9000}"
 BRUECKE=dev_infra-portbruecke
-NETZ=dev_infra
+DOCKER_NETZ=dev_infra          # Docker-Netz der Entwicklungs-Container (nicht verwechseln mit NETZ = 3. Parameter)
+VPN_NETZ=100.64.0.0/10         # Adressbereich von Tailscale: Geräte im VPN, die die Portbrücke nutzen dürfen
 
 if ! [[ "$PROJEKT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "FEHLER: Ungültiger Projektname „$PROJEKT“ (erlaubt: Buchstaben, Ziffern, . _ -)." >&2
@@ -100,26 +102,34 @@ fi
 
 # Eigenes Netz für alle Entwicklungs-Container: Fremde Container auf dem VPS erreichen sie nicht, und sie erreichen
 # sich auch untereinander nicht (enable_icc=false) – nur den Host (Portbrücke) und das Internet.
-if ! docker network inspect "$NETZ" >/dev/null 2>&1; then
+if ! docker network inspect "$DOCKER_NETZ" >/dev/null 2>&1; then
   docker network create --driver bridge \
-    -o com.docker.network.bridge.name="br-$NETZ" \
+    -o com.docker.network.bridge.name="br-$DOCKER_NETZ" \
     -o com.docker.network.bridge.enable_icc=false \
-    "$NETZ" >/dev/null
-  echo "Netz „$NETZ“ angelegt (Schnittstelle br-$NETZ)."
+    "$DOCKER_NETZ" >/dev/null
+  echo "Netz „$DOCKER_NETZ“ angelegt (Schnittstelle br-$DOCKER_NETZ)."
 fi
 NETZ_SUBNETZ=""
 GATEWAY=""
-read -r NETZ_SUBNETZ GATEWAY < <(docker network inspect "$NETZ" \
+read -r NETZ_SUBNETZ GATEWAY < <(docker network inspect "$DOCKER_NETZ" \
   -f '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{"\n"}}{{end}}' | grep -E '^[0-9.]+/[0-9]+ [0-9.]+$' | head -n1) || true
 if [ -z "$GATEWAY" ]; then
-  echo "FEHLER: Adressen des Netzes „$NETZ“ nicht gefunden (docker network inspect $NETZ)." >&2
+  echo "FEHLER: Adressen des Netzes „$DOCKER_NETZ“ nicht gefunden (docker network inspect $DOCKER_NETZ)." >&2
   exit 1
 fi
 
-# Portbrücke: lauscht auf dem Gateway dieses Netzes (im Container: host.docker.internal), nimmt nur Verbindungen
-# aus dem Netz an und leitet sie an 127.0.0.1 des Hosts weiter. Neu starten nur, wenn sie fehlt oder sich Image,
-# Netz oder Bereich geändert haben – sonst würden Verbindungen anderer Entwicklungs-Container unterbrochen.
-BRUECKE_STAND="$(docker image inspect -f '{{.Id}}' "$IMAGE") $NETZ_SUBNETZ $GATEWAY $PORTBEREICH"
+# Portbrücke: leitet die Ports des Bereichs an 127.0.0.1 des Hosts weiter – erreichbar
+#   - auf dem Gateway des Netzes dev_infra (im Container: host.docker.internal), nur für dessen Container,
+#   - auf der Tailscale-Adresse des VPS, nur für Geräte im VPN (z. B. dein Rechner zum Testen) – nicht öffentlich.
+# Neu starten nur, wenn sie fehlt oder sich Image, Adressen oder Bereich geändert haben – sonst würden laufende
+# Verbindungen unterbrochen.
+BRUECKE_ZIELE=("$GATEWAY=$NETZ_SUBNETZ")
+if [ -n "$TS_IP" ]; then
+  BRUECKE_ZIELE+=("$TS_IP=$VPN_NETZ")
+else
+  echo "HINWEIS: Keine Tailscale-Adresse – die Portbrücke ist nur aus den Entwicklungs-Containern erreichbar." >&2
+fi
+BRUECKE_STAND="$(docker image inspect -f '{{.Id}}' "$IMAGE") $PORTBEREICH ${BRUECKE_ZIELE[*]}"
 if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.stand"}}' "$BRUECKE" 2>/dev/null || true)" \
      != "true $BRUECKE_STAND" ]; then
   docker rm -f "$BRUECKE" >/dev/null 2>&1 || true
@@ -127,7 +137,7 @@ if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.
     --user nobody --cap-drop ALL \
     --label "dev_infra.stand=$BRUECKE_STAND" \
     --entrypoint /usr/local/bin/portbruecke \
-    "$IMAGE" "$GATEWAY" "$PORT_VON" "$PORT_BIS" "$NETZ_SUBNETZ" >/dev/null
+    "$IMAGE" "$PORT_VON" "$PORT_BIS" "${BRUECKE_ZIELE[@]}" >/dev/null
   sleep 2
   docker logs "$BRUECKE" 2>&1 | sed 's/^/  /'
 fi
@@ -148,11 +158,12 @@ docker rm -f "$PROJEKT" >/dev/null 2>&1 || true
 
 docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   "${ZUSATZ[@]}" \
-  --network "$NETZ" \
+  --network "$DOCKER_NETZ" \
   -p "$BIND_IP:$SSH_PORT:22" \
   --add-host "host.docker.internal:$GATEWAY" \
   -e PROJEKT="$PROJEKT" \
   -e PORTBEREICH="$PORTBEREICH" \
+  -e VPN_ADRESSE="${TS_IP:-}" \
   -e GITHUB_SSH_KEY="$GITHUB_SSH_KEY" \
   -v "$DATEN/home:/home/dev" \
   -v "$DATEN/ssh-hostkeys:/etc/ssh/hostkeys" \
@@ -180,8 +191,9 @@ Ordner in VS Code: /home/dev/projects/$PROJEKT
 Direkt im Projekt öffnen (auf deinem Rechner, z. B. als Verknüpfung):
   code --folder-uri "vscode-remote://ssh-remote+$HOST_ALIAS/home/dev/projects/$PROJEKT"
 
-Andere Container (Ports auf 127.0.0.1 des Hosts, Bereich $PORTBEREICH) im Container erreichbar als:
-  http://host.docker.internal:<port>
+Andere Container (Ports auf 127.0.0.1 des Hosts, Bereich $PORTBEREICH) erreichbar als:
+  im Entwicklungs-Container:     http://host.docker.internal:<port>
+  von deinem Rechner (nur VPN):  http://${TS_IP:-<Tailscale-Adresse des VPS>}:<port>
 EOF
 if [ "$NETZ" = "extern" ] && [ -n "$TS_IP" ]; then
   echo
