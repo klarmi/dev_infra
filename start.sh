@@ -4,8 +4,8 @@
 #   Aufruf:  ./start.sh <projekt> [port] [netz]
 #     projekt  Verzeichnisname unter ~/projects, z. B. talevium – wird auch der Name des Containers
 #     port     SSH-Port auf dem VPS (Standard: 2222)
-#     netz     tailscale (Standard): Port nur auf der Tailscale-Adresse | extern: auch öffentlich (nur zum Testen)
-#   Beispiele:  ./start.sh talevium      ./start.sh anderes-projekt 2223      ./start.sh talevium 2222 extern
+#     netz     extern (Standard): Port auch öffentlich | tailscale: Port nur auf der Tailscale-Adresse (VPN)
+#   Beispiele:  ./start.sh talevium      ./start.sh anderes-projekt 2223      ./start.sh talevium 2222 tailscale
 #
 # Im Container ist nur ~/projects/<projekt> sichtbar. Gemeinsam für alle Container (auf dem VPS):
 #   ~/vc-auth/id_rsa.pub   Anmeldung von VS Code
@@ -34,7 +34,7 @@ fi
 
 PROJEKT="$1"
 SSH_PORT="${2:-2222}"
-NETZ="${3:-tailscale}"
+NETZ="${3:-extern}"
 IMAGE=dev_infra:latest
 VERZEICHNIS="$HOME/projects/$PROJEKT"
 DATEN="$HOME/docker/$PROJEKT"
@@ -78,11 +78,12 @@ case "$NETZ" in
     VERBINDE_IP="$BIND_IP"
     ;;
   extern)
-    # Port auf allen Adressen des VPS – auch öffentlich. Abweichung von AE-13 („nur über VPN“), nur zum Testen.
+    # Port auf allen Adressen des VPS – auch öffentlich. Standard seit 0.13.0, weil VS Code über Tailscale zu langsam
+    # ist (Entscheidung des Nutzers, siehe CLAUDE.md); weicht von AE-13 („nur über VPN“) im Pflichtenheft von talevium ab.
     BIND_IP=0.0.0.0
     VERBINDE_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
-    echo "ACHTUNG: SSH-Port $SSH_PORT ist jetzt auch öffentlich erreichbar (nur Schlüssel, nur Benutzer dev)." >&2
-    echo "         Zurück auf nur Tailscale: ./start.sh $PROJEKT $SSH_PORT" >&2
+    echo "HINWEIS: SSH-Port $SSH_PORT ist öffentlich erreichbar (nur Schlüssel, nur Benutzer dev)." >&2
+    echo "         Nur über Tailscale: ./start.sh $PROJEKT $SSH_PORT tailscale" >&2
     ;;
   *)
     echo "FEHLER: netz muss „tailscale“ oder „extern“ sein, nicht „$NETZ“." >&2
@@ -227,8 +228,11 @@ Andere Container (Ports auf 127.0.0.1 des Hosts, Bereich $PORTBEREICH) erreichba
 Anwendung starten: anwendung/compose.yaml und anwendung/<dienst>.version im Projekt (Wächter) – Anleitung im
 Container mit dev-info. Daten und Zugangsdaten der Anwendung (nur lesend eingebunden): $DATEN/anwendung
 EOF
-if [ "$NETZ" = "extern" ] && [ -n "$TS_IP" ]; then
+if [ "$NETZ" = "extern" ]; then
   echo
-  echo "Über Tailscale bleibt der Container ebenfalls erreichbar: $TS_IP Port $SSH_PORT (Eintrag „$PROJEKT“)."
-  echo "Falls die direkte Verbindung nicht klappt: Firewall im Hostinger-Panel – TCP-Port $SSH_PORT freigeben."
+  if [ -n "$TS_IP" ]; then
+    echo "Über Tailscale bleibt der Container ebenfalls erreichbar: $TS_IP Port $SSH_PORT (Eintrag „$PROJEKT“)."
+  fi
+  echo "Falls die direkte Verbindung nicht klappt: Firewall im Hostinger-Panel – TCP-Port $SSH_PORT freigeben"
+  echo "(am besten nur für deine eigene IP-Adresse, wenn sie fest ist)."
 fi

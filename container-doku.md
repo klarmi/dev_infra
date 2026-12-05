@@ -36,7 +36,7 @@ Alles andere, z. B. `/usr`, `/etc` oder `/tmp`, gehört zum Image und ist nach e
 | **Eigene Server in diesem Container** | `localhost` ist der Container selbst. Ports aus dem Bereich sind frei nutzbar. Im Browser auf dem Rechner des Nutzers: VS Code leitet den Port weiter (Ansicht „Ports“). Über die VPN-Adresse sind sie nicht erreichbar. |
 | Andere Entwicklungs-Container | nicht erreichbar (Docker-Netz `dev_infra`, die Container sind voneinander getrennt) |
 | Internet | frei (z. B. Pakete, GitHub, APIs) |
-| Von außen herein | SSH für VS Code und die Portbrücke, beides nur über das VPN (Ausnahme: SSH im Testmodus `extern`) |
+| Von außen herein | SSH für VS Code: öffentlich (nur Schlüssel, nur Benutzer `dev`), wenn der Container mit `tailscale` gestartet wurde, nur über das VPN. Die Portbrücke: nur über das VPN. |
 
 Beispiel: `curl -s http://host.docker.internal:8001/health` hier im Container, `http://{{VPN_ADRESSE}}:8001/health` vom
 Rechner des Nutzers.

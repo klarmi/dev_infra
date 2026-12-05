@@ -25,7 +25,7 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 - **Gedächtnis gehört ins Repository:** Was dauerhaft gelten soll, kommt in diese Datei; das automatische Gedächtnis
   von Claude Code ist je Rechner getrennt.
 
-## Festlegungen des Nutzers (Stand 0.12.0)
+## Festlegungen des Nutzers (Stand 0.13.0)
 
 | Thema | Festlegung |
 |---|---|
@@ -35,7 +35,7 @@ geführt haben, stehen dort im Entwicklungskonzept (`docs/planung/03_entwicklung
 | Anmeldung VS Code | Schlüssel `~/vc-auth/id_rsa.pub` |
 | Git | Schlüssel `~/github-auth/id_ed25519`, nur lesend eingebunden |
 | Claude Code | Anmeldung über `CLAUDE_CODE_OAUTH_TOKEN` aus `~/.env`; Konfiguration **je Container** im Home (`~/docker/<projekt>/home`) |
-| Netz | Standard: SSH-Port nur auf der Tailscale-Adresse. `extern` öffnet ihn auch öffentlich – **nur zum Testen** (Tailscale-Strecke war langsam) |
+| Netz (SSH-Port; geändert 2026-12-05) | Wortlaut: „wichtig die entwicklungs umgebung behählt ihren exteren ssh zugang also den port map auf das host netzwerk das ist so umgesetzt richtig ? ohne ist die performance zu schlecht für arbeiten mit vc“, auf Vorschlag „ja umsetzen und push“. Seit 0.13.0 **Standard `extern`**: SSH-Port auf allen Adressen des VPS, auch öffentlich. `tailscale` als dritter Parameter: nur über das VPN. Weicht bewusst von AE-13 (talevium, „nur über VPN“) ab. Vorher war Tailscale Standard und `extern` nur zum Testen. *Eigene Auslegung:* Die Namen der SSH-Einträge bleiben (`<projekt>-direkt` öffentlich, `<projekt>` über Tailscale). Die Portbrücke bleibt nur im VPN. Empfohlen, aber nicht erzwungen: im Hostinger-Panel den Port nur für die eigene IP freigeben |
 | Weiterarbeiten ohne VS Code | tmux; Befehl `claude-sitzung` |
 | Namen | Repository und Image heißen `dev_infra` |
 | Python und Node.js (2026-12-02) | Wortlaut: „die container struktur muss um python als entwicklungs umgebung erweitert werden und um node.js“. Auf Rückfrage entschieden: Python 3.13 aus Debian (venv, pip) **plus uv**; **Node.js 26 LTS** mit npm; `npm install -g` ins Home (`~/.local`). Nicht gewählt: pnpm, build-essential. *Eigene Auslegung:* Node.js und uv aus ihren offiziellen Images (`node:<NODE_VERSION>-slim`, `ghcr.io/astral-sh/uv:<UV_VERSION>`), `python` = `python3`, uv kopiert statt Hardlinks (`/etc/uv/uv.toml`) |

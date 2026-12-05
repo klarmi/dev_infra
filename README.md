@@ -2,11 +2,13 @@
 
 Ein Container je Projekt auf dem VPS, in den sich VS Code per SSH verbindet. Darin: das Projekt, Git, Claude Code,
 Python (mit uv) und Node.js.
-Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere Container können parallel laufen.
+Der SSH-Port ist öffentlich erreichbar (nur mit Schlüssel), weil VS Code über Tailscale zu langsam ist. Wahlweise
+geht er nur über Tailscale. Die Ports der Anwendungen (Portbrücke) sind nur über Tailscale erreichbar. Mehrere
+Container können parallel laufen.
 
 **Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
 `infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
-Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern, ab 0.9 ein eigenes Netz `dev_infra`, ab 0.12 den Wächter für Anwendungs-Container.
+Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern, ab 0.9 ein eigenes Netz `dev_infra`, ab 0.12 den Wächter für Anwendungs-Container. Ab 0.13 ist der SSH-Port standardmäßig öffentlich.
 
 ## Bedienung
 
@@ -15,7 +17,7 @@ Auf dem VPS in `~/projects/dev_infra`:
 | Befehl | Was er tut |
 |---|---|
 | `./build.sh` | Baut die Images „dev_infra“ und „dev_infra-waechter“ (einmalig, nach Änderungen und für Aktualisierungen; holt dabei neuere Basis-Images) – gilt für alle Container |
-| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222. Startet bei Bedarf die [Portbrücke](#andere-container-erreichen-portbrücke) und den [Wächter](#anwendung-starten-wächter) |
+| `./start.sh <projekt> [port] [netz]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222. Netz: `extern` (Standard, SSH auch öffentlich) oder `tailscale` (SSH nur über das VPN). Startet bei Bedarf die [Portbrücke](#andere-container-erreichen-portbrücke) und den [Wächter](#anwendung-starten-wächter) |
 | `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 
 Beispiel, zwei Projekte parallel:
@@ -43,21 +45,25 @@ Alles liegt auf dem VPS und gilt für alle Container – nichts davon muss im Co
 Den Eintrag, den `start.sh` ausgibt, in `C:\Users\<dein Name>\.ssh\config` übernehmen, z. B.:
 
 ```
-Host talevium
-  HostName <Adresse aus start.sh>
+Host talevium-direkt
+  HostName <öffentliche Adresse aus start.sh>
   Port 2222
   User dev
   IdentityFile ~/.ssh/id_rsa
 ```
 
+Der Eintrag `talevium-direkt` geht über die öffentliche Adresse (Standard). Für den Weg über Tailscale gibt es
+zusätzlich den Eintrag `talevium` mit der Tailscale-Adresse des VPS als `HostName`. Den gibt `start.sh` aus, wenn
+du mit `tailscale` startest. In den Beispielen unten steht `talevium-direkt`. Über Tailscale nimmst du `talevium`.
+
 **Wichtig:** In dieser Datei keine Windows-Variablen wie `%USERNAME%` oder `%USERPROFILE%` verwenden – SSH versteht
 sie nicht und bricht mit „unknown key %U“ ab. Stattdessen `~/.ssh/…` schreiben.
 
-Dann in VS Code: **Remote-SSH: Connect to Host… → talevium**, Ordner `/home/dev/projects/talevium` öffnen.
+Dann in VS Code: **Remote-SSH: Connect to Host… → talevium-direkt**, Ordner `/home/dev/projects/talevium` öffnen.
 Schneller, direkt im Projekt (auf deinem Rechner, gern als Desktop-Verknüpfung):
 
 ```
-code --folder-uri "vscode-remote://ssh-remote+talevium/home/dev/projects/talevium"
+code --folder-uri "vscode-remote://ssh-remote+talevium-direkt/home/dev/projects/talevium"
 ```
 
 Bei langsamer Verbindung hilft in VS Code (`settings.json` auf deinem Rechner)
@@ -66,7 +72,7 @@ Einmalig je Container im Terminal: `git config --global user.name …` und `git 
 
 ## Claude weiterarbeiten lassen, auch ohne VS Code
 
-Im Terminal von VS Code (oder per `ssh talevium -t claude-sitzung`):
+Im Terminal von VS Code (oder per `ssh talevium-direkt -t claude-sitzung`):
 
 ```bash
 claude-sitzung          # holt die laufende Claude-Sitzung zurück oder startet sie im Projekt
@@ -193,7 +199,7 @@ gelten dort nicht. Einmalig in den VS-Code-Einstellungen **auf deinem Rechner** 
 
 Für Python passt zusätzlich `"ms-python.python"`. Dann installiert VS Code diese Erweiterungen beim Verbinden
 automatisch in jeden Container. Einzeln geht es auch in
-der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen liegen im Home des Containers
+der Erweiterungsansicht mit **„Install in SSH: talevium-direkt“**. Erweiterungen liegen im Home des Containers
 (`~/docker/<projekt>/home/.vscode-server`) und bleiben bei Neustart und Neubau erhalten.
 
 ## Was wo liegt
@@ -209,10 +215,14 @@ der Erweiterungsansicht mit **„Install in SSH: talevium“**. Erweiterungen li
 
 - **Bin ich im Container?** Im Terminal `hostname` eingeben: Im Container erscheint der Projektname, auf dem VPS
   `srv2090214`. Verzeichnisse wie `/etc` oder `/usr` gehören zum Container selbst, nicht zum VPS.
-- **Direkte Verbindung testen** (ohne Tailscale): `./start.sh talevium 2222 extern` öffnet den Port auch auf der
-  öffentlichen Adresse des VPS; `start.sh` gibt dafür einen eigenen Eintrag `talevium-direkt` aus. Das weicht von
-  „nur über VPN“ (AE-13 im Pflichtenheft von talevium) ab und ist nur zum Testen gedacht – zurück mit `./start.sh talevium`. Kommt die Verbindung
-  nicht zustande: Firewall im Hostinger-Panel, TCP-Port freigeben.
+- **Öffentlicher SSH-Port (Standard):** `./start.sh talevium` öffnet den SSH-Port auf allen Adressen des VPS, auch
+  auf der öffentlichen. Über Tailscale war VS Code zu langsam zum Arbeiten. Das weicht von „nur über VPN“ (AE-13 im
+  Pflichtenheft von talevium) ab und ist so entschieden (2026-12-05).
+  - Schutz: Anmeldung nur mit Schlüssel und nur als `dev`, kein Passwort, kein root.
+  - Zusätzlich empfohlen: in der Firewall im Hostinger-Panel den TCP-Port nur für deine eigene IP-Adresse
+    freigeben, wenn sie fest ist.
+  - Kommt die Verbindung nicht zustande: Firewall im Hostinger-Panel, TCP-Port freigeben.
+  - Nur über Tailscale: `./start.sh talevium 2222 tailscale`.
 - Nach einem Neustart des VPS ggf. die Container erneut mit `./start.sh` starten.
 - **VS Code hängt beim Verbinden.** Das zeigt sich so: Die Ausgabe „Remote - SSH“ endet bei „Installing
   extensions...“, der Ordner öffnet sich nicht. Beobachtet nach einem Neustart des Containers, mit
