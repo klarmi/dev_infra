@@ -1,0 +1,17 @@
+# Wächter: baut und startet die Container der Anwendung eines Projekts, wenn sich eine Versionsdatei ändert.
+# Der einzige Container mit Zugriff auf die Container-Steuerung des Hosts – siehe waechter-konzept.md.
+# Baut build.sh; DOCKER_VERSION ist die Hauptversion von Docker auf dem VPS, damit Client und Server zusammenpassen.
+
+ARG DOCKER_VERSION=28
+FROM docker:${DOCKER_VERSION}-cli
+
+RUN apk add --no-cache python3 tzdata
+ENV TZ=Europe/Berlin
+
+COPY waechter /usr/local/bin/waechter
+# Probe: Bricht der Build hier ab, fehlt docker compose oder Python
+RUN chmod 755 /usr/local/bin/waechter \
+ && docker compose version \
+ && python3 --version
+
+ENTRYPOINT ["/usr/local/bin/waechter"]

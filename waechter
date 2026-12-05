@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Wächter: baut und startet die Container der Anwendung eines Projekts, wenn sich eine Versionsdatei ändert.
+
+  Aufruf:  waechter <projekte> <daten> <von> <bis> [--einmal]
+           z. B. waechter /home/dev/projects /home/dev/docker 8000 9000
+
+Läuft als Container „dev_infra-waechter“ (startet start.sh) – der einzige mit Zugriff auf die Container-Steuerung
+des Hosts. Die Entwicklungs-Container erreichen ihn nicht; sie ändern nur Dateien in ihrem Projekt:
+
+  <projekt>/anwendung/compose.yaml       Dienste der Anwendung (Docker Compose)
+  <projekt>/anwendung/<dienst>.version   ändert sich die Datei (Inhalt oder Zeitstempel), wird <dienst> gebaut
+                                         und neu gestartet
+  <projekt>/anwendung/.waechter/         Rückmeldung des Wächters: status.json, <dienst>.log
+
+Vor dem Bauen und noch einmal direkt vor dem Start prüft er die Compose-Datei gegen feste Regeln (pruefe) und
+lehnt sonst ab. Hintergrund: waechter-konzept.md im Repository dev_infra.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+DOCKER = os.environ.get("WAECHTER_DOCKER", "docker").split()  # für Tests ersetzbar
+TAKT = 5            # Sekunden zwischen zwei Durchläufen
+WARTEN_LOGS = 10    # Sekunden nach dem Start, dann Zustand und Log-Zeilen sichern
+ZEIT_BAU = 1800
+ZEIT_START = 600
+
+# Positivliste: Was hier nicht steht, wird abgelehnt (neue Compose-Funktionen erst nach Prüfung freigeben)
+OBEN = {"name", "services", "networks", "volumes", "secrets", "configs"}
+DIENST = {
+    "build", "image", "command", "entrypoint", "environment", "env_file", "label_file", "labels", "annotations",
+    "ports", "expose", "volumes", "tmpfs", "depends_on", "restart", "healthcheck", "working_dir", "user",
+    "group_add", "networks", "network_mode", "ipc", "hostname", "domainname", "extra_hosts", "dns", "dns_search",
+    "dns_opt", "logging", "stop_grace_period", "stop_signal", "init", "tty", "stdin_open", "read_only", "shm_size",
+    "ulimits", "mem_limit", "mem_reservation", "memswap_limit", "cpus", "cpu_shares", "pids_limit", "platform",
+    "pull_policy", "profiles", "deploy", "develop", "container_name", "secrets", "configs", "attach", "scale",
+}
+BAU = {
+    "context", "dockerfile", "dockerfile_inline", "args", "target", "labels", "cache_from", "cache_to", "no_cache",
+    "pull", "shm_size", "platforms", "tags", "extra_hosts", "network", "additional_contexts",
+}
+
+
+def pruefe(cfg, cp, projekt_dir, daten_dir, von, bis):
+    """Prüft die normalisierte Konfiguration (docker compose config --format json). Gibt die Verstöße zurück.
+
+    cp: Name des Compose-Projekts; projekt_dir: Projekt (Einbindungen erlaubt); daten_dir: ~/docker/<projekt>/anwendung
+    (Einbindungen nur lesend); von/bis: erlaubter Portbereich auf 127.0.0.1.
+    """
+    f = []
+    proj = os.path.realpath(projekt_dir)
+    daten = os.path.realpath(daten_dir)  # beide Seiten gleich auflösen, sonst passen die Pfade nicht zusammen
+
+    def unter(pfad, basis):
+        return pfad == basis or pfad.startswith(basis.rstrip(os.sep) + os.sep)
+
+    def im_projekt(pfad):  # realpath: Verweise (Symlinks) im Projekt werden aufgelöst – wie später beim Einbinden
+        return unter(os.path.realpath(pfad), proj)
+
+    def in_daten(pfad):    # im Wächter nicht eingebunden (realpath normalisiert dann nur); befüllt nur der Nutzer
+        return unter(os.path.realpath(pfad), daten)
+
+    for k in cfg:
+        if k not in OBEN and not k.startswith("x-"):
+            f.append(f"oberste Ebene: „{k}“ ist nicht erlaubt")
+    dienste = cfg.get("services") or {}
+    for name, d in dienste.items():
+        def w(text, name=name):
+            f.append(f"Dienst „{name}“: {text}")
+
+        for k in d:
+            if k not in DIENST:
+                w(f"„{k}“ ist nicht erlaubt")
+        for k, erlaubt in (("network_mode", ("none", "bridge")), ("ipc", ("private", "shareable", "none"))):
+            wert = d.get(k)
+            if wert is not None and wert not in erlaubt and not (
+                    str(wert).startswith("service:") and str(wert)[8:] in dienste):
+                w(f"{k} „{wert}“ ist nicht erlaubt")
+        if d.get("container_name") is not None and not str(d["container_name"]).startswith(f"{cp}-"):
+            w(f"container_name muss mit „{cp}-“ beginnen")
+        if (((d.get("deploy") or {}).get("resources") or {}).get("reservations") or {}).get("devices"):
+            w("Geräte (deploy.resources.reservations.devices) sind nicht erlaubt")
+
+        for p in d.get("ports") or []:
+            if not isinstance(p, dict):
+                w(f"Port „{p}“ nicht lesbar")
+                continue
+            pub = str(p.get("published") or "")
+            m = re.fullmatch(r"(\d+)(?:-(\d+))?", pub)
+            if p.get("host_ip") != "127.0.0.1":
+                w(f"Port {pub or '?'}→{p.get('target')}: nur auf 127.0.0.1 erlaubt, z. B. „127.0.0.1:{von}:80“")
+            elif not m:
+                w(f"Port →{p.get('target')}: feste Portnummer auf dem Host nötig")
+            elif int(m[1]) < von or int(m[2] or m[1]) > bis:
+                w(f"Port {pub}: nur {von}–{bis} erlaubt")
+
+        for v in d.get("volumes") or []:
+            typ, quelle = v.get("type"), str(v.get("source") or "")
+            if typ == "bind":
+                if im_projekt(quelle):
+                    pass
+                elif in_daten(quelle):
+                    if not v.get("read_only"):
+                        w(f"{quelle} nur lesend erlaubt (mit „:ro“)")
+                else:
+                    ziel = os.path.realpath(quelle)
+                    zeigt = f" (zeigt auf {ziel})" if ziel != os.path.normpath(quelle) else ""
+                    w(f"Einbindung {quelle}{zeigt} liegt außerhalb des Projekts und außerhalb von {daten}")
+            elif typ not in ("volume", "tmpfs"):
+                w(f"Einbindung vom Typ „{typ}“ ist nicht erlaubt")
+
+        for k in ("env_file", "label_file"):
+            eintraege = d.get(k) or []
+            for e in [eintraege] if isinstance(eintraege, str) else eintraege:
+                pfad = e.get("path") if isinstance(e, dict) else e
+                if not im_projekt(str(pfad)):
+                    w(f"{k} {pfad} liegt außerhalb des Projekts")
+
+        b = d.get("build")
+        if b is not None:
+            for k in b:
+                if k not in BAU:
+                    w(f"build: „{k}“ ist nicht erlaubt")
+            ctx = str(b.get("context") or "")
+            if not re.match(r"^[a-z][a-z0-9+.-]*://", ctx) and not im_projekt(ctx):
+                w(f"build.context {ctx} liegt außerhalb des Projekts")
+            if b.get("network") not in (None, "default", "none"):
+                w(f"build.network „{b.get('network')}“ ist nicht erlaubt")
+            for n, ac in (b.get("additional_contexts") or {}).items():
+                if not str(ac).startswith(("docker-image://", "service:")) and not im_projekt(str(ac)):
+                    w(f"build.additional_contexts „{n}“ liegt außerhalb des Projekts")
+
+    for art, treiber in (("networks", ("bridge",)), ("volumes", ("local",))):
+        for n, e in (cfg.get(art) or {}).items():
+            e = e or {}
+            if e.get("external"):
+                f.append(f"{art} „{n}“: external ist nicht erlaubt")
+            if e.get("driver") not in (None, *treiber):
+                f.append(f"{art} „{n}“: Treiber „{e.get('driver')}“ ist nicht erlaubt")
+            if e.get("driver_opts"):
+                f.append(f"{art} „{n}“: driver_opts sind nicht erlaubt")
+            if not str(e.get("name") or "").startswith(f"{cp}_"):
+                f.append(f"{art} „{n}“: Name muss mit „{cp}_“ beginnen (eigenen name: weglassen)")
+    for art in ("secrets", "configs"):
+        for n, e in (cfg.get(art) or {}).items():
+            e = e or {}
+            if e.get("external"):
+                f.append(f"{art} „{n}“: external ist nicht erlaubt")
+            if "file" in e and not (im_projekt(str(e["file"])) or in_daten(str(e["file"]))):
+                f.append(f"{art} „{n}“: Datei {e['file']} liegt außerhalb des Projekts und außerhalb von {daten}")
+    return f
+
+
+def mit_abhaengigen(cfg, dienst):
+    """Der Dienst und alle Dienste, von denen er (auch mittelbar) abhängt."""
+    gesehen, offen = [], [dienst]
+    while offen:
+        s = offen.pop()
+        if s in gesehen:
+            continue
+        gesehen.append(s)
+        offen += list((cfg["services"].get(s) or {}).get("depends_on") or [])
+    return gesehen
+
+
+def jetzt():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def zustaende(text):
+    """Zustände der Container aus „docker compose ps --format json“ (Liste oder eine JSON-Zeile je Container)."""
+    try:
+        daten = json.loads(text)
+        daten = daten if isinstance(daten, list) else [daten]
+    except ValueError:
+        daten = [json.loads(z) for z in text.splitlines() if z.strip().startswith("{")]
+    return {c.get("Service", "?"): c.get("State", "?") for c in daten}
+
+
+def starte(cp, projekt_dir, anw, dienst, daten_dir, von, bis):
+    """Prüft, baut und startet einen Dienst. Gibt (ergebnis, meldung, log-zeilen) zurück."""
+    log = [f"Wächter {jetzt()}: Compose-Projekt {cp}, Dienst {dienst}"]
+
+    def lauf(*args, datei, zeit, ausgabe=True):
+        cmd = DOCKER + ["compose", "-p", cp, "--project-directory", str(anw), "-f", str(datei), *args]
+        log.append("$ docker " + " ".join(cmd[len(DOCKER):]))
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=zeit)
+        except subprocess.TimeoutExpired:
+            log.append(f"Abgebrochen nach {zeit} s")
+            return None
+        if ausgabe and r.stdout.strip():
+            log.append(r.stdout.rstrip())
+        if r.stderr.strip():
+            log.append(r.stderr.rstrip())
+        return r
+
+    r = lauf("config", "--format", "json", datei=anw / "compose.yaml", zeit=120, ausgabe=False)
+    if not r or r.returncode:
+        return "fehler", "compose.yaml ist fehlerhaft (siehe Log)", log
+    cfg = json.loads(r.stdout)
+    if dienst not in (cfg.get("services") or {}):
+        return "fehler", f"Dienst „{dienst}“ steht nicht in compose.yaml", log
+
+    def abgelehnt():
+        verstoesse = pruefe(cfg, cp, projekt_dir, daten_dir, von, bis)
+        if verstoesse:
+            log.append("Abgelehnt – Regeln des Wächters verletzt:")
+            log.extend(f"  - {v}" for v in verstoesse)
+        return verstoesse
+
+    if v := abgelehnt():
+        return "abgelehnt", v[0], log
+    # Gebaut und gestartet wird genau die geprüfte Fassung – spätere Änderungen an compose.yaml wirken erst beim
+    # nächsten Mal
+    geprueft = Path(tempfile.gettempdir()) / f"waechter-{cp}.json"
+    geprueft.write_text(json.dumps(cfg), encoding="utf-8")
+    bauen = [s for s in mit_abhaengigen(cfg, dienst) if "build" in cfg["services"].get(s, {})]
+    if bauen:
+        r = lauf("build", *bauen, datei=geprueft, zeit=ZEIT_BAU)
+        if not r or r.returncode:
+            return "fehler", "Bauen fehlgeschlagen (siehe Log)", log
+    if v := abgelehnt():  # erneut: Verweise im Projekt könnten sich während des Bauens geändert haben
+        return "abgelehnt", v[0], log
+    r = lauf("up", "-d", "--no-build", dienst, datei=geprueft, zeit=ZEIT_START)
+    if not r or r.returncode:
+        return "fehler", "Start fehlgeschlagen (siehe Log)", log
+    time.sleep(WARTEN_LOGS)
+    r = lauf("ps", "-a", "--format", "json", *mit_abhaengigen(cfg, dienst), datei=geprueft, zeit=60, ausgabe=False)
+    lauf("logs", "--no-color", "--tail", "100", dienst, datei=geprueft, zeit=60)
+    stand = zustaende(r.stdout) if r and not r.returncode else {}
+    log.append(f"Zustand nach {WARTEN_LOGS} s: " + (", ".join(f"{s}: {z}" for s, z in stand.items()) or "unbekannt"))
+    if stand.get(dienst) == "running":
+        return "läuft", f"gestartet {jetzt()}", log
+    return "fehler", f"nach dem Start nicht „running“, sondern „{stand.get(dienst, 'unbekannt')}“ (siehe Log)", log
+
+
+def schreibe(ordner, name, text, besitzer):
+    ordner.mkdir(exist_ok=True)
+    ziel = ordner / name
+    ziel.write_text(text, encoding="utf-8")
+    if hasattr(os, "chown"):  # dem Besitzer des Projekts geben, damit er die Dateien ändern und löschen kann
+        for pfad in (ordner, ziel):
+            os.chown(pfad, *besitzer)
+
+
+def verarbeite(projekt_dir, daten, von, bis):
+    anw = projekt_dir / "anwendung"
+    if not (anw / "compose.yaml").is_file():
+        return
+    projekt = projekt_dir.name
+    cp = re.sub(r"[^a-z0-9_-]", "-", projekt.lower()) + "-app"
+    daten_dir = daten / projekt / "anwendung"
+    rueck = anw / ".waechter"
+    st = projekt_dir.stat()
+    besitzer = (st.st_uid, st.st_gid)
+    try:
+        status = json.loads((rueck / "status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        status = {}
+    for vdatei in sorted(anw.glob("*.version")):
+        dienst = vdatei.stem
+        try:
+            vst = vdatei.stat()
+            version = vdatei.read_text(encoding="utf-8", errors="replace").strip()[:100]
+        except OSError:
+            continue
+        kennung = f"{vst.st_mtime_ns}:{version}"
+        if (status.get(dienst) or {}).get("kennung") == kennung:
+            continue
+        schreibe(rueck, ".gitignore", "*\n", besitzer)
+        status[dienst] = {"version": version, "ergebnis": "baut", "meldung": "läuft gerade", "zeit": jetzt()}
+        schreibe(rueck, "status.json", json.dumps(status, indent=2, ensure_ascii=False) + "\n", besitzer)
+        print(f"{projekt}/{dienst} {version}: wird geprüft, gebaut und gestartet …", flush=True)
+        ergebnis, meldung, log = starte(cp, projekt_dir, anw, dienst, daten_dir, von, bis)
+        status[dienst] = {"version": version, "kennung": kennung, "ergebnis": ergebnis, "meldung": meldung,
+                          "zeit": jetzt()}
+        schreibe(rueck, f"{dienst}.log", "\n".join(log) + "\n", besitzer)
+        schreibe(rueck, "status.json", json.dumps(status, indent=2, ensure_ascii=False) + "\n", besitzer)
+        print(f"{projekt}/{dienst} {version}: {ergebnis} – {meldung}", flush=True)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--einmal"]
+    if len(args) != 4:
+        sys.exit(__doc__)
+    projekte, daten, von, bis = Path(args[0]), Path(args[1]), int(args[2]), int(args[3])
+    print(f"Wächter: beobachtet {projekte}/*/anwendung/*.version (alle {TAKT} s), Ports {von}–{bis}.", flush=True)
+    while True:
+        for p in sorted(projekte.iterdir()):
+            if p.is_dir() and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", p.name):
+                try:
+                    verarbeite(p, daten, von, bis)
+                except Exception as e:  # ein Projekt darf die anderen nicht aufhalten
+                    print(f"FEHLER bei {p.name}: {e!r}", file=sys.stderr, flush=True)
+        if "--einmal" in sys.argv:
+            break
+        time.sleep(TAKT)
+
+
+if __name__ == "__main__":
+    main()

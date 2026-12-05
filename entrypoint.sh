@@ -86,6 +86,8 @@ sed -e "s|{{PROJEKT}}|${PROJEKT:-?}|g" \
     -e "s|{{VERSION}}|$(cat /usr/local/share/dev_infra/VERSION)|g" \
     -e "s|{{PORTBEREICH}}|${PORTBEREICH:-?}|g" \
     -e "s|{{VPN_ADRESSE}}|${VPN_ADRESSE:-<Tailscale-Adresse des VPS>}|g" \
+    -e "s|{{ANWENDUNG_DATEN}}|${ANWENDUNG_DATEN:-~/docker/<projekt>/anwendung (auf dem Host)}|g" \
+    -e "s|{{COMPOSE_PROJEKT}}|$(printf '%s' "${PROJEKT:-projekt}" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_-]/-/g')-app|g" \
     /usr/local/share/dev_infra/container-doku.md > /etc/claude-code/CLAUDE.md
 chmod 644 /etc/claude-code/CLAUDE.md
 

@@ -6,7 +6,7 @@ Der SSH-Port ist nur über Tailscale erreichbar, nicht aus dem Internet. Mehrere
 
 **Stand:** Version siehe [VERSION](VERSION). Herausgelöst aus dem Repository talevium (2026-12-02, Verzeichnis
 `infra/entwicklung`, mit Geschichte); Hintergrund steht dort im Entwicklungskonzept (`docs/planung/03_entwicklungskonzept.md`).
-Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern, ab 0.9 ein eigenes Netz `dev_infra`.
+Ab 0.5 heißt das Image `dev_infra`, ab 0.7 enthält es Python und Node.js, ab 0.8 die Portbrücke zu anderen Containern, ab 0.9 ein eigenes Netz `dev_infra`, ab 0.12 den Wächter für Anwendungs-Container.
 
 ## Bedienung
 
@@ -14,8 +14,8 @@ Auf dem VPS in `~/projects/dev_infra`:
 
 | Befehl | Was er tut |
 |---|---|
-| `./build.sh` | Baut das Image „dev_infra“ (einmalig, nach Änderungen am Dockerfile und für Aktualisierungen; holt dabei neuere Basis-Images) – gilt für alle Container |
-| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222. Startet bei Bedarf die [Portbrücke](#andere-container-erreichen-portbrücke) |
+| `./build.sh` | Baut die Images „dev_infra“ und „dev_infra-waechter“ (einmalig, nach Änderungen und für Aktualisierungen; holt dabei neuere Basis-Images) – gilt für alle Container |
+| `./start.sh <projekt> [port]` | Startet den Container für `~/projects/<projekt>`; Port Standard 2222. Startet bei Bedarf die [Portbrücke](#andere-container-erreichen-portbrücke) und den [Wächter](#anwendung-starten-wächter) |
 | `./stop.sh <projekt>` | Stoppt ihn; ohne Angabe: Liste der laufenden |
 
 Beispiel, zwei Projekte parallel:
@@ -134,6 +134,29 @@ curl http://host.docker.internal:8001/        # entspricht 127.0.0.1:8001 auf de
 - **Hängt die Verbindung bis zur Zeitüberschreitung?** Dann sperrt vermutlich die Firewall des VPS. Bei ufw hilft
   aus dem Container `sudo ufw allow in on br-dev_infra proto tcp to any port 8000:9000` und vom Rechner aus
   `sudo ufw allow in on tailscale0 proto tcp to any port 8000:9000`.
+
+## Anwendung starten (Wächter)
+
+Die Anwendung, die im Entwicklungs-Container entsteht, läuft selbst in Containern. Gestartet werden sie vom
+**Wächter**, einem Container auf dem Host, den `start.sh` mitstartet (`dev_infra-waechter`). Der
+Entwicklungs-Container selbst hat kein Docker. Konzept, Regeln und Gründe: [waechter-konzept.md](waechter-konzept.md).
+
+So geht es:
+1. Im Projekt `anwendung/compose.yaml` anlegen.
+2. Je Dienst `anwendung/<dienst>.version` anlegen. Ändert sich eine Versionsdatei, prüft der Wächter die
+   Compose-Datei, baut den Dienst und startet ihn neu.
+3. Das Ergebnis steht in `anwendung/.waechter/` (`status.json`, `<dienst>.log`).
+4. Die Ports der Anwendung (`127.0.0.1:8000–9000`) erreichst du über die Portbrücke, aus dem Container und von
+   deinem Rechner.
+
+| Was | Wo / wie |
+|---|---|
+| Daten und Zugangsdaten der Anwendung, außerhalb von Git | auf dem VPS `~/docker/<projekt>/anwendung/`. Befüllst du, die Anwendung darf es nur lesend einbinden. Legt `start.sh` an. |
+| Anwendung stoppen | auf dem VPS `docker compose -p <projekt>-app down`. Über eine Datei geht das noch nicht. |
+| Was der Wächter tut | `docker logs dev_infra-waechter` |
+| Abgelehnt? | Grund in `anwendung/.waechter/status.json`, Regeln in [waechter-konzept.md](waechter-konzept.md) |
+
+Die Anleitung für Claude im Container steht in der Doku im Container (`dev-info`).
 
 ## Doku im Container
 

@@ -22,6 +22,9 @@
 # sind im Container unter host.docker.internal:<port> erreichbar und von deinem Rechner über das VPN unter
 # <Tailscale-Adresse des VPS>:<port> – für den Bereich PORTBEREICH (Standard 8000-9000, ändern:
 # PORTBEREICH=8000-8099 ./start.sh …). Läuft als Container „dev_infra-portbruecke“.
+#
+# Wächter (gemeinsam für alle Projekte): baut und startet die Container der Anwendung, wenn sich
+# ~/projects/<projekt>/anwendung/<dienst>.version ändert. Läuft als Container „dev_infra-waechter“.
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
@@ -41,6 +44,8 @@ PORTBEREICH="${PORTBEREICH:-8000-9000}"
 BRUECKE=dev_infra-portbruecke
 DOCKER_NETZ=dev_infra          # Docker-Netz der Entwicklungs-Container (nicht verwechseln mit NETZ = 3. Parameter)
 VPN_NETZ=100.64.0.0/10         # Adressbereich von Tailscale: Geräte im VPN, die die Portbrücke nutzen dürfen
+WAECHTER=dev_infra-waechter
+WAECHTER_IMAGE=dev_infra-waechter:latest
 
 if ! [[ "$PROJEKT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "FEHLER: Ungültiger Projektname „$PROJEKT“ (erlaubt: Buchstaben, Ziffern, . _ -)." >&2
@@ -88,10 +93,12 @@ if [ ! -s "$LOGIN_SCHLUESSEL" ]; then
   echo "FEHLER: $LOGIN_SCHLUESSEL fehlt oder ist leer (öffentlicher Schlüssel, mit dem sich VS Code anmeldet)." >&2
   exit 1
 fi
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  echo "FEHLER: Image fehlt – zuerst ./build.sh ausführen." >&2
-  exit 1
-fi
+for bild in "$IMAGE" "$WAECHTER_IMAGE"; do
+  if ! docker image inspect "$bild" >/dev/null 2>&1; then
+    echo "FEHLER: Image $bild fehlt – zuerst ./build.sh ausführen." >&2
+    exit 1
+  fi
+done
 
 # Port belegt von einem anderen Container?
 BELEGT_VON="$(docker ps --format '{{.Names}} {{.Ports}}' | grep ":$SSH_PORT->" | awk '{print $1}' | grep -vx "$PROJEKT" || true)"
@@ -142,7 +149,28 @@ if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.
   docker logs "$BRUECKE" 2>&1 | sed 's/^/  /'
 fi
 
-mkdir -p "$DATEN/home" "$DATEN/ssh-hostkeys"
+# Wächter (gemeinsam für alle Projekte): baut und startet die Container der Anwendung, wenn sich
+# ~/projects/<projekt>/anwendung/<dienst>.version ändert – siehe waechter-konzept.md. Der einzige Container mit
+# Zugriff auf die Container-Steuerung des Hosts: ohne Netz, sieht nur ~/projects, und zwar unter demselben Pfad wie
+# auf dem Host, damit Einbindungen aus compose.yaml auf dem Host stimmen. Neu starten nur, wenn sich Image oder
+# Bereich geändert haben – sonst bräche ein laufender Bau ab.
+WAECHTER_STAND="$(docker image inspect -f '{{.Id}}' "$WAECHTER_IMAGE") $PORTBEREICH $HOME"
+if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.stand"}}' "$WAECHTER" 2>/dev/null || true)" \
+     != "true $WAECHTER_STAND" ]; then
+  docker rm -f "$WAECHTER" >/dev/null 2>&1 || true
+  docker run -d --name "$WAECHTER" --restart unless-stopped --network none \
+    --label "dev_infra.stand=$WAECHTER_STAND" \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "$HOME/projects:$HOME/projects" \
+    "$WAECHTER_IMAGE" "$HOME/projects" "$HOME/docker" "$PORT_VON" "$PORT_BIS" >/dev/null
+  sleep 1
+  docker logs "$WAECHTER" 2>&1 | sed 's/^/  /'
+fi
+
+# ~/docker/<projekt>/anwendung: Daten und Zugangsdaten der Anwendung außerhalb von Git – befüllst du auf dem Host;
+# die Container der Anwendung dürfen es nur lesend einbinden, der Entwicklungs-Container sieht es nicht
+mkdir -p "$DATEN/home" "$DATEN/ssh-hostkeys" "$DATEN/anwendung"
+chmod 700 "$DATEN/anwendung"
 mkdir -p "$HOME/cli-auth" && chmod 700 "$HOME/cli-auth"
 
 # Variablen aus ~/.env (z. B. CLAUDE_CODE_OAUTH_TOKEN) – der Container setzt sie für alle SSH-Sitzungen
@@ -164,6 +192,7 @@ docker run -d --name "$PROJEKT" --hostname "$PROJEKT" --restart unless-stopped \
   -e PROJEKT="$PROJEKT" \
   -e PORTBEREICH="$PORTBEREICH" \
   -e VPN_ADRESSE="${TS_IP:-}" \
+  -e ANWENDUNG_DATEN="$DATEN/anwendung" \
   -e GITHUB_SSH_KEY="$GITHUB_SSH_KEY" \
   -v "$DATEN/home:/home/dev" \
   -v "$DATEN/ssh-hostkeys:/etc/ssh/hostkeys" \
@@ -194,6 +223,9 @@ Direkt im Projekt öffnen (auf deinem Rechner, z. B. als Verknüpfung):
 Andere Container (Ports auf 127.0.0.1 des Hosts, Bereich $PORTBEREICH) erreichbar als:
   im Entwicklungs-Container:     http://host.docker.internal:<port>
   von deinem Rechner (nur VPN):  http://${TS_IP:-<Tailscale-Adresse des VPS>}:<port>
+
+Anwendung starten: anwendung/compose.yaml und anwendung/<dienst>.version im Projekt (Wächter) – Anleitung im
+Container mit dev-info. Daten und Zugangsdaten der Anwendung (nur lesend eingebunden): $DATEN/anwendung
 EOF
 if [ "$NETZ" = "extern" ] && [ -n "$TS_IP" ]; then
   echo
