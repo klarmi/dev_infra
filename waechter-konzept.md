@@ -29,7 +29,7 @@ Verworfen (Vergleich in der Sitzung vom 2026-12-04):
 
 ```
 Entwicklungs-Container (kein Docker)          Host
-  ~/projects/<projekt>/anwendung/        ───►  dev_infra-waechter  (Docker-Socket, kein Netz,
+  ~/projects/<projekt>/anwendung/        ───►  dev_infra-waechter  (Docker-Socket, Netz nur nach außen,
     compose.yaml, <dienst>.version              sieht nur ~/projects unter demselben Pfad)
     .waechter/status.json, <dienst>.log  ◄───      │ prüft, baut, startet
                                                    ▼
@@ -74,6 +74,13 @@ Neue Compose-Funktionen müssen also erst geprüft und freigegeben werden.
 | Bauen: Kontext im Projekt, kein `secrets`, `ssh`, `privileged`, `network: host` | Über Build-Secrets ließen sich Dateien des Hosts ins Image kopieren |
 | `env_file`, `label_file`, `secrets`/`configs` mit `file:` nur aus dem Projekt bzw. dem Daten-Ordner | Kein Lesen fremder Dateien |
 | `container_name` beginnt mit `<projekt>-app-` | Keine Verwechslung mit Entwicklungs-Containern, Portbrücke oder Wächter |
+
+**Netz des Wächters:** bis 0.13.0 `--network none`, seit 0.13.1 das Standardnetz von Docker, nur nach außen. Der
+Wächter lauscht auf keinem Port, von außen ist er also nicht erreichbar. Grund: Beim Bauen mit BuildKit holt sich
+der aufrufende Client selbst die Anmeldung bei der Registry (Docker Hub, ghcr.io), auch die anonyme. Ohne Netz
+scheiterte deshalb jedes `FROM`, gesehen am 2026-12-05 bei talevium: `failed to fetch anonymous token … network is
+unreachable`. Viel Schutz hat das fehlende Netz ohnehin nicht gebracht. Wer den Wächter übernimmt, hat über den
+Docker-Socket schon den Host.
 
 ## Was die Regeln nicht abdecken
 

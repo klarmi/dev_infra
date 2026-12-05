@@ -152,14 +152,17 @@ fi
 
 # Wächter (gemeinsam für alle Projekte): baut und startet die Container der Anwendung, wenn sich
 # ~/projects/<projekt>/anwendung/<dienst>.version ändert – siehe waechter-konzept.md. Der einzige Container mit
-# Zugriff auf die Container-Steuerung des Hosts: ohne Netz, sieht nur ~/projects, und zwar unter demselben Pfad wie
-# auf dem Host, damit Einbindungen aus compose.yaml auf dem Host stimmen. Neu starten nur, wenn sich Image oder
-# Bereich geändert haben – sonst bräche ein laufender Bau ab.
-WAECHTER_STAND="$(docker image inspect -f '{{.Id}}' "$WAECHTER_IMAGE") $PORTBEREICH $HOME"
+# Zugriff auf die Container-Steuerung des Hosts. Sieht nur ~/projects, und zwar unter demselben Pfad wie auf dem
+# Host, damit Einbindungen aus compose.yaml auf dem Host stimmen. Netz nur nach außen (Standardnetz, lauscht auf
+# keinem Port): Beim Bauen meldet sich der aufrufende Client selbst bei der Registry an (Docker Hub, ghcr.io) –
+# ohne Netz scheitert jedes FROM. Neu starten nur, wenn sich Image, Bereich oder Netz geändert haben – sonst bräche
+# ein laufender Bau ab.
+WAECHTER_NETZ=bridge
+WAECHTER_STAND="$(docker image inspect -f '{{.Id}}' "$WAECHTER_IMAGE") $PORTBEREICH $HOME $WAECHTER_NETZ"
 if [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "dev_infra.stand"}}' "$WAECHTER" 2>/dev/null || true)" \
      != "true $WAECHTER_STAND" ]; then
   docker rm -f "$WAECHTER" >/dev/null 2>&1 || true
-  docker run -d --name "$WAECHTER" --restart unless-stopped --network none \
+  docker run -d --name "$WAECHTER" --restart unless-stopped --network "$WAECHTER_NETZ" \
     --label "dev_infra.stand=$WAECHTER_STAND" \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "$HOME/projects:$HOME/projects" \

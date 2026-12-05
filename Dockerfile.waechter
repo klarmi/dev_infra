@@ -6,7 +6,9 @@ ARG DOCKER_VERSION=28
 FROM docker:${DOCKER_VERSION}-cli
 
 RUN apk add --no-cache python3 tzdata
-ENV TZ=Europe/Berlin
+# BUILDX_GIT_INFO=0: Ohne git im Wächter warnt jeder Bau, er könne den Git-Stand nicht ins Image schreiben
+ENV TZ=Europe/Berlin \
+    BUILDX_GIT_INFO=0
 
 COPY waechter /usr/local/bin/waechter
 # Probe: Bricht der Build hier ab, fehlt docker compose oder Python
